@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { lazy, Suspense } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import {
@@ -98,6 +97,7 @@ function HeroBackground({ url, fit = "cover", position = "50% 50%", radius = 0, 
       decoding="async"
       onLoad={onReady}
       onError={() => {
+        console.warn("Hero artwork could not be loaded; continuing without it.");
         setFailed(true);
         onReady?.();
       }}
@@ -111,6 +111,23 @@ function HeroSceneFallback() {
       <div className="hero-city-fallback"><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /></div>
     </div>
   );
+}
+
+class HeroSceneErrorBoundary extends Component {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error) {
+    console.error("Smart City scene failed; continuing with the CSS fallback.", error);
+    this.props.onFailure();
+  }
+
+  render() {
+    return this.state.hasError ? <HeroSceneFallback /> : this.props.children;
+  }
 }
 
 function Hero({ onBackgroundReady }) {
@@ -692,15 +709,64 @@ function Footer() {
 export default function App() {
   const { loading, error } = usePortfolio();
   const shellRef = useRef(null);
+  const loaderRef = useRef(null);
   const [applicationReady, setApplicationReady] = useState(false);
   const [fontsReady, setFontsReady] = useState(false);
   const [backgroundReady, setBackgroundReady] = useState(false);
-  const [cityReady, setCityReady] = useState(false);
+  const [cityStages, setCityStages] = useState({
+    renderer: false,
+    scene: false,
+    frame: false,
+    animation: false,
+    fallback: false,
+  });
   const [cityRequested, setCityRequested] = useState(false);
-  const [loaderVisible, setLoaderVisible] = useState(true);
+  const [loaderPhase, setLoaderPhase] = useState("loading");
+  const [portfolioRevealing, setPortfolioRevealing] = useState(false);
   const markBackgroundReady = useCallback(() => setBackgroundReady(true), []);
-  const markCityReady = useCallback(() => setCityReady(true), []);
-  const startupReady = applicationReady && fontsReady && backgroundReady && cityReady;
+  const markCityStages = useCallback((stages) => {
+    setCityStages((current) => ({ ...current, ...stages }));
+  }, []);
+  const markCityReady = useCallback(() => markCityStages({ frame: true }), [markCityStages]);
+  const markCityFallback = useCallback(() => markCityStages({
+    renderer: true,
+    scene: true,
+    frame: true,
+    animation: true,
+    fallback: true,
+  }), [markCityStages]);
+  const startupReady = applicationReady
+    && fontsReady
+    && backgroundReady
+    && cityStages.renderer
+    && cityStages.scene
+    && cityStages.frame
+    && cityStages.animation;
+  const loaderVisible = loaderPhase !== "done";
+  const loadingProgress = startupReady
+    ? 100
+    : [
+      [applicationReady, 8],
+      [fontsReady, 12],
+      [backgroundReady, 12],
+      [cityStages.renderer, 14],
+      [cityStages.scene, 28],
+      [cityStages.frame, 16],
+      [cityStages.animation, 10],
+    ].reduce((progress, [ready, weight]) => progress + (ready ? weight : 0), 0);
+  const loaderStatus = loaderPhase === "ready" || loaderPhase === "done"
+    ? "WELCOME TO ROKITH S PORTFOLIO"
+    : !applicationReady
+      ? "INITIALIZING EXPERIENCE"
+      : !fontsReady || !backgroundReady
+        ? "LOADING ASSETS"
+        : !cityStages.renderer
+          ? "INITIALIZING 3D ENVIRONMENT"
+          : !cityStages.scene
+            ? "BUILDING SMART CITY"
+            : !cityStages.frame
+              ? "RENDERING SMART CITY"
+              : "PREPARING EXPERIENCE";
 
   useEffect(() => {
     let frameHandle;
@@ -753,34 +819,33 @@ export default function App() {
     if (!document.fonts) {
       setFontsReady(true);
     } else {
-      const markFontsReady = () => {
-        Promise.all([
-          document.fonts.load('600 16px "Space Grotesk"'),
-          document.fonts.load('400 16px Inter'),
-        ])
-          .then(() => document.fonts.ready)
-          .then(() => {
-            if (!active) return;
-            setFontsReady(true);
-            ScrollTrigger.refresh();
-          })
-          .catch((error) => {
-            if (!active) return;
-            console.warn("Portfolio web fonts could not be loaded; using system fallbacks.", error);
-            setFontsReady(true);
-            ScrollTrigger.refresh();
-          });
+      let settled = false;
+      const finishFontReadiness = (usedFallback = false) => {
+        if (!active || settled) return;
+        settled = true;
+        window.clearTimeout(fontTimeout);
+        if (usedFallback) {
+          console.warn("Portfolio fonts did not finish loading; using system fallbacks.");
+        }
+        setFontsReady(true);
+        ScrollTrigger.refresh();
       };
-      if (document.readyState === "complete") {
-        markFontsReady();
-      } else {
-        window.addEventListener("load", markFontsReady, { once: true });
-      }
+      const fontTimeout = window.setTimeout(() => finishFontReadiness(true), 6000);
+      Promise.all([
+        document.fonts.load('600 16px "Space Grotesk"'),
+        document.fonts.load('400 16px Inter'),
+      ])
+        .then(() => document.fonts.ready)
+        .then(() => finishFontReadiness())
+        .catch((error) => {
+          if (active) console.warn("Portfolio web fonts could not be loaded; using system fallbacks.", error);
+          finishFontReadiness(true);
+        });
 
       return () => {
         active = false;
         window.cancelAnimationFrame(frame);
-        window.removeEventListener("load", markFontsReady);
+        window.clearTimeout(fontTimeout);
       };
     }
 
@@ -791,9 +856,63 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const timeout = window.setTimeout(() => setLoaderVisible(false), startupReady ? 280 : 2400);
+    if (backgroundReady) return undefined;
+    const timeout = window.setTimeout(() => {
+      console.warn("Hero artwork did not finish loading; continuing without it.");
+      setBackgroundReady(true);
+    }, 8000);
     return () => window.clearTimeout(timeout);
-  }, [startupReady]);
+  }, [backgroundReady]);
+
+  useEffect(() => {
+    if (!cityRequested || startupReady) return undefined;
+    const timeout = window.setTimeout(() => {
+      console.warn("Smart City initialization timed out; continuing with the CSS fallback.");
+      markCityFallback();
+    }, 15000);
+    return () => window.clearTimeout(timeout);
+  }, [cityRequested, startupReady, markCityFallback]);
+
+  useEffect(() => {
+    if (startupReady && loaderPhase === "loading") setLoaderPhase("ready");
+  }, [startupReady, loaderPhase]);
+
+  useEffect(() => {
+    if (loaderPhase !== "ready") return undefined;
+    const loader = loaderRef.current;
+    const shell = shellRef.current;
+    if (!loader || !shell) {
+      setLoaderPhase("done");
+      return undefined;
+    }
+
+    const revealTargets = Array.from(shell.children).filter((child) => child !== loader);
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    gsap.set(revealTargets, { autoAlpha: 0 });
+    setPortfolioRevealing(true);
+    const timeline = gsap.timeline({
+      onComplete: () => setLoaderPhase("done"),
+    });
+    timeline.to(loader, {
+      autoAlpha: 0,
+      duration: reducedMotion ? 0.01 : 0.56,
+      ease: "power2.out",
+    }, reducedMotion ? 0 : 0.32);
+    timeline.to(revealTargets, {
+      autoAlpha: 1,
+      duration: reducedMotion ? 0.01 : 0.65,
+      stagger: reducedMotion ? 0 : 0.035,
+      ease: "power2.out",
+      clearProps: "opacity,visibility",
+    }, reducedMotion ? 0 : 0.12);
+    return () => timeline.kill();
+  }, [loaderPhase]);
+
+  useEffect(() => {
+    if (portfolioRevealing || loaderPhase === "done") return undefined;
+    document.documentElement.classList.add("portfolio-starting");
+    return () => document.documentElement.classList.remove("portfolio-starting");
+  }, [loaderPhase, portfolioRevealing]);
 
   useEffect(() => {
     if (loading) return undefined;
@@ -902,24 +1021,56 @@ export default function App() {
   }, []);
 
   return (
-    <div className="portfolio-app" ref={shellRef}>
-      {cityRequested
-        ? <Suspense fallback={<HeroSceneFallback />}>
-          <HeroScene onReady={markCityReady} />
-        </Suspense>
-        : <HeroSceneFallback />}
-      {loaderVisible && <div className={`portfolio-loader${startupReady ? " is-ready" : ""}`} role="status" aria-live="polite">
-        <div className="portfolio-loader-topline">
-          <strong>ROKITH <span>S.</span></strong>
-          <span>{!applicationReady ? "Starting portfolio" : !fontsReady ? "Preparing typography" : !backgroundReady ? "Loading hero artwork" : !cityReady ? "Rendering smart city" : "Experience ready"}</span>
+    <div
+      className={`portfolio-app${!portfolioRevealing && loaderPhase !== "done" ? " is-startup-loading" : ""}`}
+      ref={shellRef}
+    >
+      <HeroSceneErrorBoundary onFailure={markCityFallback}>
+        {cityRequested
+          ? <Suspense fallback={<HeroSceneFallback />}>
+            <HeroScene onReady={markCityReady} onStageChange={markCityStages} />
+          </Suspense>
+          : <HeroSceneFallback />}
+      </HeroSceneErrorBoundary>
+      {loaderVisible && <div
+        className={`portfolio-loader${loaderPhase === "ready" ? " is-ready" : ""}`}
+        ref={loaderRef}
+        role="status"
+        aria-live="polite"
+      >
+        <div className="portfolio-loader-particles" aria-hidden="true">
+          <i /><i /><i /><i /><i /><i /><i /><i />
         </div>
-        <svg className="portfolio-loader-skyline" viewBox="0 0 280 34" aria-hidden="true">
-          <path d="M1 32h19V18h13v14h11V8h16v24h11V21h12v11h14V12h17v20h13V5h18v27h12V17h16v15h13V10h17v22h15V21h12v11h20" />
-        </svg>
-        <div className="portfolio-loader-track" aria-hidden="true">
-          {[applicationReady, fontsReady, backgroundReady, cityReady].map((ready, index) => (
-            <span className={ready ? "is-ready" : ""} key={index} />
-          ))}
+        <div className="portfolio-loader-content">
+          <strong className="portfolio-loader-brand">ROKITH <span>S.</span></strong>
+          <p className="portfolio-loader-intro">INITIALIZING DIGITAL EXPERIENCE</p>
+          <svg className="portfolio-loader-skyline" viewBox="0 0 420 150" aria-hidden="true">
+            <defs>
+              <linearGradient id="loader-road-light" x1="0" x2="1">
+                <stop offset="0" stopColor="#dc143c" />
+                <stop offset="1" stopColor="#287bff" />
+              </linearGradient>
+            </defs>
+            <path className="portfolio-loader-skyline-outline" d="M10 132h30V86h24v46h18V54h34v78h20V96h26v36h20V36h40v96h20V72h26v60h21V46h33v86h22V88h32v44h27" />
+            <path className="portfolio-loader-skyline-road" d="M10 144c72-17 108-22 178-13s127 14 222-15" />
+            <path className="portfolio-loader-skyline-light" d="M50 110h12m39-38h12m70 29h14m33-52h15m60 42h13m33-30h13m29 54h14" />
+          </svg>
+          <div className="portfolio-loader-status">
+            <span className="portfolio-loader-status-dot" aria-hidden="true" />
+            <span>{loaderStatus}</span>
+            <strong>{loadingProgress}%</strong>
+          </div>
+          <div
+            className="portfolio-loader-track"
+            role="progressbar"
+            aria-label="Portfolio startup progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={loadingProgress}
+          >
+            <span style={{ transform: `scaleX(${loadingProgress / 100})` }} />
+          </div>
+          <p className="portfolio-loader-footer">SMART CITY <i> / </i> INDIA <span>EST. 2026</span></p>
         </div>
       </div>}
       <div className="portfolio-progress" aria-hidden="true" />

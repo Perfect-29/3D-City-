@@ -153,7 +153,7 @@ test("public motion stack uses one persistent city renderer, GSAP reveals, and p
   }
   assert.match(main, /<PublicScroll\s*\/>/);
   assert.match(app, /lazy\(\(\) => import\("\.\/HeroScene\.jsx"\)\)/);
-  assert.match(app, /<HeroScene onReady=\{markCityReady\}\s*\/>/);
+  assert.match(app, /<HeroScene onReady=\{markCityReady\} onStageChange=\{markCityStages\}\s*\/>/);
   assert.equal((app.match(/<HeroScene(?:\s[^>]*)?\/>/g) || []).length, 1);
   assert.ok(app.indexOf("<HeroScene") < app.indexOf("<main>"));
   assert.doesNotMatch(app, /FloatingGlassEnvironment/);
@@ -195,8 +195,15 @@ test("startup reports real asset readiness and defers noncritical page work", as
   assert.match(app, /HeroScene onReady=\{markCityReady\}/);
   assert.match(app, /getEntriesByName\("first-contentful-paint"\)/);
   assert.match(app, /paintObserver\.observe\(\{ type: "paint", buffered: true \}\)/);
-  assert.match(app, /Loading hero artwork/);
-  assert.match(app, /Rendering smart city/);
+  assert.match(app, /INITIALIZING DIGITAL EXPERIENCE/);
+  assert.match(app, /LOADING ASSETS/);
+  assert.match(app, /BUILDING SMART CITY/);
+  assert.match(app, /WELCOME TO ROKITH S PORTFOLIO/);
+  assert.match(app, /aria-valuenow=\{loadingProgress\}/);
+  assert.match(app, /timeline\.to\(revealTargets/);
+  assert.match(app, /Smart City initialization timed out/);
+  assert.match(styles, /\.portfolio-loader \{[\s\S]*?position: fixed;[\s\S]*?inset: 0;[\s\S]*?display: flex;[\s\S]*?width: 100vw;[\s\S]*?height: 100dvh/);
+  assert.match(styles, /\.portfolio-app\.is-startup-loading > :not\(\.portfolio-loader\)/);
   assert.doesNotMatch(app, /portfolio-loader-count|percent(?:age)?-ready/i);
   assert.match(main, /lazy\(\(\) => import\("\.\/admin\/pages\/HeroImageStudio\.jsx"\)\)/);
   assert.match(main, /lazy\(\(\) => import\("\.\/InteractionEffects\.jsx"\)\)/);
@@ -235,7 +242,7 @@ test("public Hero uses a procedural city scene and retains profile image integra
     readFile(path.join(root, "src", "styles.css"), "utf8"),
   ]);
   assert.match(app, /lazy\(\(\) => import\("\.\/HeroScene\.jsx"\)\)/);
-  assert.match(app, /<HeroScene onReady=\{markCityReady\}\s*\/>/);
+  assert.match(app, /<HeroScene onReady=\{markCityReady\} onStageChange=\{markCityStages\}\s*\/>/);
   assert.doesNotMatch(app, /FloatingGlassEnvironment/);
   assert.match(app, /url=\{profile\.backgroundUrl\}/);
   assert.doesNotMatch(app, /MuseumEnvironment|museum-project-select|portfolio-preloader/);

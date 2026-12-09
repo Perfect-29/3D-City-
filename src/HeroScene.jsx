@@ -1108,10 +1108,12 @@ function createParticles(scene, isMobile) {
   return particles;
 }
 
-export default function HeroScene({ onReady }) {
+export default function HeroScene({ onReady, onStageChange }) {
   const canvasRef = useRef(null);
   const onReadyRef = useRef(onReady);
+  const onStageChangeRef = useRef(onStageChange);
   onReadyRef.current = onReady;
+  onStageChangeRef.current = onStageChange;
   const [webglAvailable, setWebglAvailable] = useState(true);
   const [sceneReady, setSceneReady] = useState(false);
 
@@ -1134,6 +1136,12 @@ export default function HeroScene({ onReady }) {
     } catch (error) {
       console.warn("The hero city scene is unavailable in this browser.", error);
       setWebglAvailable(false);
+      onStageChangeRef.current?.({
+        renderer: true,
+        scene: true,
+        animation: true,
+        fallback: true,
+      });
       onReadyRef.current?.();
       return undefined;
     }
@@ -1141,6 +1149,7 @@ export default function HeroScene({ onReady }) {
     renderer.shadowMap.enabled = !isMobile;
     renderer.shadowMap.type = THREE.VSMShadowMap;
     setWebglAvailable(true);
+    onStageChangeRef.current?.({ renderer: true });
     const scene = new THREE.Scene();
     const environment = createNightEnvironment();
     scene.environment = environment;
@@ -1336,8 +1345,10 @@ export default function HeroScene({ onReady }) {
       if (disposed) return;
       cityBuilt = city.buildNextBatch();
       if (cityBuilt) {
+        onStageChangeRef.current?.({ scene: true });
         scheduleDecorations();
         if (!reducedMotion) setTickerActive(pageVisible);
+        onStageChangeRef.current?.({ animation: true });
       }
       renderFrame();
       if (!cityBuilt) cityBuildFrame = window.requestAnimationFrame(buildCityFrame);
