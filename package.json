@@ -1,0 +1,37 @@
+{
+  "name": "rokith-ai-portfolio",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test:project": "node --test scripts/supabase_schema.test.mjs",
+    "test:supabase:connection": "node --env-file=.env scripts/supabase_connection_test.mjs",
+    "test:supabase:auth": "node --env-file=.env scripts/supabase_admin_test.mjs",
+    "test:supabase:storage": "node --env-file=.env scripts/supabase_storage_test.mjs",
+    "test:supabase:realtime": "node --env-file=.env scripts/supabase_realtime_test.mjs",
+    "test:supabase:db": "npx supabase test db --remote supabase/tests",
+    "test:supabase": "npm run test:supabase:connection && npm run test:supabase:auth && npm run test:supabase:storage && npm run test:supabase:realtime",
+    "supabase:migrations": "npx supabase migration list --remote",
+    "supabase:dry-run": "npx supabase db push --remote --dry-run",
+    "supabase:lint": "npx supabase db lint --remote --schema public --fail-on error",
+    "supabase:deploy": "npx supabase db push --remote",
+    "validate": "npm run test:project && npm run build && npm run supabase:migrations && npm run supabase:dry-run && npm run test:supabase"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "gsap": "^3.15.1",
+    "lenis": "^1.3.30",
+    "lucide-react": "^0.468.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-router-dom": "^7.18.7",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.7.0",
+    "vite": "^6.3.5"
+  }
+}

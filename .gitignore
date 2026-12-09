@@ -1,0 +1,21 @@
+
+node_modules/
+dist/
+.vercel/
+.netlify/
+*.local
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Supabase temporary files
+supabase/.temp/
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db

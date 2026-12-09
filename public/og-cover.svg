@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs><radialGradient id="a" cx="76%" cy="28%" r="70%"><stop stop-color="#5538a8" stop-opacity=".48"/><stop offset="1" stop-color="#08090c" stop-opacity="0"/></radialGradient><pattern id="b" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M48 0H0v48" fill="none" stroke="#fff" stroke-opacity=".055"/></pattern></defs>
+  <path fill="#08090c" d="M0 0h1200v630H0z"/><path fill="url(#a)" d="M0 0h1200v630H0z"/><path fill="url(#b)" d="M0 0h1200v630H0z"/>
+  <text x="88" y="126" fill="#baa8ff" font-family="monospace" font-size="18" letter-spacing="5">FULL STACK DEVELOPER · AI &amp; DATA SCIENCE</text>
+  <text x="82" y="305" fill="#f3f0ff" font-family="Arial,sans-serif" font-size="100" font-weight="700">ROKITH S</text>
+  <text x="88" y="380" fill="#b2b0bc" font-family="Arial,sans-serif" font-size="34">Turning ideas into powerful digital experiences.</text>
+  <circle cx="1018" cy="324" r="115" fill="none" stroke="#9e7cff" stroke-opacity=".5"/><circle cx="1018" cy="324" r="77" fill="none" stroke="#73b9ff" stroke-opacity=".5"/><circle cx="1018" cy="324" r="15" fill="#c6a9ff"/>
+</svg>
