@@ -34,7 +34,9 @@ npx supabase login
 npx supabase link --project-ref <project-ref>
 ```
 
-Inspect the remote migration history and preview pending SQL before deployment:
+Inspect the remote migration history and preview pending SQL before deployment. The CMS content expansion is additive: it adds a publications table and type/category columns while retaining existing records and tables.
+
+The additive `202612100003_protect_public_profile_phone.sql` migration revokes direct anonymous reads of profile rows and removes the private phone field from the public portfolio RPC. Review and approve it before applying; this repository does not apply migrations automatically.
 
 ```powershell
 npm run supabase:migrations
@@ -78,7 +80,7 @@ The new migrations do not drop application tables or delete rows. Migration `202
 
 ## 4. Authentication
 
-The linked project already has `admin@rokith.dev` authorized. For a new project, create the Auth user in Supabase, then edit and run `supabase/bootstrap_first_admin.sql` with that user UUID. The website does not support public admin registration.
+For a new project, create the administrator Auth user in Supabase, then edit and run `supabase/bootstrap_first_admin.sql` with that user UUID and email. The website does not support public admin registration.
 
 Configure URL settings:
 
@@ -100,6 +102,8 @@ New uploads use and protect:
 Public portfolio media and the public resume can be read anonymously. Upload, update, and delete operations require an active `admin_users` row. Legacy buckets remain in place so existing URLs continue to work.
 
 The current data model stores hero fields on `profiles` and settings in `website_settings`; no duplicate `hero_sections` or `site_settings` tables are created.
+
+Internships reuse `experience`, workshops reuse `achievements`, and coding profiles reuse `social_links`. `publications` has a dedicated table with admin-only writes and public reads restricted to published rows. Apply the migration before using these new CMS routes.
 
 ## 6. Realtime
 

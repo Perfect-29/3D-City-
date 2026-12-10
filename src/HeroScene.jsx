@@ -228,7 +228,7 @@ function createNightEnvironment() {
   return environment;
 }
 
-function createMountainLine(scene) {
+function createMountainLine(scene, z) {
   const shape = new THREE.Shape();
   const steps = 80;
   shape.moveTo(-360, -2);
@@ -247,9 +247,26 @@ function createMountainLine(scene) {
     side: THREE.DoubleSide,
   });
   const mountains = new THREE.Mesh(geometry, material);
-  mountains.position.set(0, -1.7, -1250);
+  mountains.position.set(0, -1.7, z);
   mountains.receiveShadow = true;
   scene.add(mountains);
+}
+
+function appendRoadRibbon(curve, halfWidth, segmentCount, vertices, indices) {
+  const firstVertex = vertices.length / 3;
+  for (let index = 0; index <= segmentCount; index += 1) {
+    const point = curve.getPointAt(index / segmentCount);
+    const tangent = curve.getTangentAt(index / segmentCount);
+    const side = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize().multiplyScalar(halfWidth);
+    vertices.push(
+      point.x - side.x, point.y, point.z - side.z,
+      point.x + side.x, point.y, point.z + side.z,
+    );
+    if (index < segmentCount) {
+      const start = firstVertex + index * 2;
+      indices.push(start, start + 1, start + 2, start + 1, start + 3, start + 2);
+    }
+  }
 }
 
 function createRoad(scene, isMobile) {
@@ -265,24 +282,58 @@ function createRoad(scene, isMobile) {
     new THREE.Vector3(-4, 7, -780),
     new THREE.Vector3(14, 7.5, -910),
     new THREE.Vector3(5, 9, -1040),
+    new THREE.Vector3(-12, 9.5, -1150),
+    new THREE.Vector3(-18, 8.5, -1270),
+    new THREE.Vector3(-7, 7.6, -1390),
+    new THREE.Vector3(11, 7, -1510),
+    new THREE.Vector3(19, 7.2, -1630),
+    new THREE.Vector3(7, 7.8, -1750),
+    new THREE.Vector3(-10, 8.5, -1870),
+    new THREE.Vector3(-17, 9, -1990),
+    new THREE.Vector3(-3, 9, -2110),
+    new THREE.Vector3(14, 8, -2240),
+    new THREE.Vector3(18, 7.5, -2320),
   ], false, "catmullrom", 0.35);
-  const segmentCount = 100;
+  const segmentCount = 220;
   const halfWidth = 5;
   const vertices = [];
   const indices = [];
+  appendRoadRibbon(curve, halfWidth, segmentCount, vertices, indices);
 
-  for (let index = 0; index <= segmentCount; index += 1) {
-    const t = index / segmentCount;
-    const point = curve.getPointAt(t);
-    const tangent = curve.getTangentAt(t);
-    const side = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize().multiplyScalar(halfWidth);
-    vertices.push(
-      point.x - side.x, point.y, point.z - side.z,
-      point.x + side.x, point.y, point.z + side.z,
-    );
-    if (index < segmentCount) {
-      const start = index * 2;
-      indices.push(start, start + 1, start + 2, start + 1, start + 3, start + 2);
+  const offsetCurve = (offset, elevation) => new THREE.CatmullRomCurve3(
+    Array.from({ length: 161 }, (_, index) => {
+      const t = index / 160;
+      const point = curve.getPointAt(t);
+      const tangent = curve.getTangentAt(t);
+      point.add(new THREE.Vector3(-tangent.z, 0, tangent.x).normalize().multiplyScalar(offset));
+      if (Number.isFinite(elevation)) point.y = elevation;
+      return point;
+    }),
+    false,
+    "centripetal",
+  );
+  const serviceRoads = [-1, 1].map((side) => offsetCurve(side * 195, -2.1));
+  serviceRoads.forEach((serviceRoad) => appendRoadRibbon(serviceRoad, 3.2, 220, vertices, indices));
+
+  const intersectionZs = [];
+  const intersectionCount = isMobile ? 9 : 13;
+  for (let index = 0; index < intersectionCount; index += 1) {
+    const point = curve.getPointAt((index + 1) / (intersectionCount + 1));
+    const tangent = curve.getTangentAt((index + 1) / (intersectionCount + 1));
+    const side = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
+    intersectionZs.push(point.z);
+    for (const direction of [-1, 1]) {
+      const branchPoints = [
+        point.clone().addScaledVector(side, direction * 4.8),
+        point.clone().addScaledVector(side, direction * 36).addScaledVector(tangent, -5),
+        point.clone().addScaledVector(side, direction * 105).addScaledVector(tangent, 5),
+        point.clone().addScaledVector(side, direction * 195),
+      ];
+      branchPoints[1].y = point.y - 1.2;
+      branchPoints[2].y = -2.1;
+      branchPoints[3].y = -2.1;
+      const branch = new THREE.CatmullRomCurve3(branchPoints, false, "centripetal");
+      appendRoadRibbon(branch, 3.1, 12, vertices, indices);
     }
   }
 
@@ -300,15 +351,6 @@ function createRoad(scene, isMobile) {
   roadway.receiveShadow = true;
   scene.add(roadway);
 
-  const offsetCurve = (offset) => new THREE.CatmullRomCurve3(
-    Array.from({ length: 101 }, (_, index) => {
-      const t = index / 100;
-      const point = curve.getPointAt(t);
-      const tangent = curve.getTangentAt(t);
-      point.add(new THREE.Vector3(-tangent.z, 0, tangent.x).normalize().multiplyScalar(offset));
-      return point;
-    }),
-  );
   const edgeGeometry = new THREE.TubeGeometry(offsetCurve(-4.65), 240, 0.09, 5, false);
   const oppositeEdgeGeometry = new THREE.TubeGeometry(offsetCurve(4.65), 240, 0.09, 5, false);
   const blueEdgeMaterial = new THREE.MeshBasicMaterial({ color: 0x287bff });
@@ -332,7 +374,7 @@ function createRoad(scene, isMobile) {
   ));
   const supportGeometry = new THREE.CylinderGeometry(0.52, 0.78, 1, 8);
   const supportMaterial = new THREE.MeshStandardMaterial({ color: 0x202a38, metalness: 0.3, roughness: 0.58 });
-  const supportCount = isMobile ? 13 : 26;
+  const supportCount = isMobile ? 24 : 48;
   const supports = new THREE.InstancedMesh(supportGeometry, supportMaterial, supportCount * 2);
   supports.castShadow = true;
   const supportDummy = new THREE.Object3D();
@@ -349,7 +391,7 @@ function createRoad(scene, isMobile) {
     supportDummy.updateMatrix();
     supports.setMatrixAt(index, supportDummy.matrix);
   }
-  const bridgeCount = isMobile ? 3 : 5;
+  const bridgeCount = isMobile ? 5 : 9;
   const bridges = new THREE.InstancedMesh(
     new THREE.BoxGeometry(1, 0.65, 1),
     new THREE.MeshStandardMaterial({
@@ -376,7 +418,7 @@ function createRoad(scene, isMobile) {
   const laneMarkers = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.7, 0.045, 0.13),
     new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }),
-    isMobile ? 72 : 144,
+    isMobile ? 88 : 176,
   );
   const markerDummy = new THREE.Object3D();
   const markerBaseColors = [];
@@ -395,7 +437,7 @@ function createRoad(scene, isMobile) {
     markerPhases[index] = (index * 2.399963) % (Math.PI * 2);
   }
   laneMarkers.instanceColor.needsUpdate = true;
-  const carCount = isMobile ? 20 : 54;
+  const carCount = isMobile ? 28 : 72;
   const carGeometry = createVehicleGeometry(0.86, 0.4, 1.72, 0.15);
   const cabinGeometry = createVehicleGeometry(0.66, 0.29, 0.88, 0.12);
   const wheelGeometry = new THREE.CylinderGeometry(0.16, 0.16, 0.13, 10);
@@ -476,13 +518,27 @@ function createRoad(scene, isMobile) {
       tailLights.setMatrixAt(index * 2 + side, dummy.matrix);
     }
   }
+  const plazaCenter = curve.getPointAt(1);
+  const plaza = new THREE.Mesh(
+    new THREE.CylinderGeometry(25, 25, 0.32, 48),
+    new THREE.MeshStandardMaterial({ color: 0x263344, metalness: 0.28, roughness: 0.56 }),
+  );
+  plaza.position.set(plazaCenter.x, plazaCenter.y - 0.18, plazaCenter.z);
+  plaza.receiveShadow = true;
+  const plazaRing = new THREE.Mesh(
+    new THREE.TorusGeometry(20.5, 0.26, 7, 64),
+    new THREE.MeshBasicMaterial({ color: 0xdc143c, toneMapped: false }),
+  );
+  plazaRing.rotation.x = Math.PI / 2;
+  plazaRing.position.set(plazaCenter.x, plazaCenter.y + 0.02, plazaCenter.z);
+  scene.add(plaza, plazaRing);
   cars.instanceMatrix.needsUpdate = true;
   carCabins.instanceMatrix.needsUpdate = true;
   carWheels.instanceMatrix.needsUpdate = true;
   headlights.instanceMatrix.needsUpdate = true;
   tailLights.instanceMatrix.needsUpdate = true;
   scene.add(...guardrails, supports, bridges, laneMarkers, cars, carCabins, carWheels, headlights, tailLights);
-  return { curve, cars, carCabins, carWheels, headlights, tailLights, laneMarkers, markerBaseColors, markerPhases, dummy };
+  return { curve, intersectionZs, cars, carCabins, carWheels, headlights, tailLights, laneMarkers, markerBaseColors, markerPhases, dummy };
 }
 
 function createBillboards(scene, roadCurve, isMobile) {
@@ -551,12 +607,19 @@ function createDistrictLandmarks(scene) {
   });
   const crownMaterial = new THREE.MeshStandardMaterial({ color: 0xbfc3cc, metalness: 0.55, roughness: 0.28 });
   const silhouettes = [
-    { x: -34, z: -98, height: 54 },
-    { x: 36, z: -265, height: 72 },
-    { x: -39, z: -460, height: 90 },
-    { x: 38, z: -660, height: 67 },
-    { x: -35, z: -846, height: 76 },
-    { x: 42, z: -1010, height: 112 },
+    { x: -34, z: -105, height: 54 },
+    { x: 36, z: -270, height: 72 },
+    { x: -39, z: -435, height: 90 },
+    { x: 38, z: -600, height: 67 },
+    { x: -35, z: -765, height: 76 },
+    { x: 42, z: -930, height: 112 },
+    { x: -38, z: -1095, height: 82 },
+    { x: 40, z: -1260, height: 98 },
+    { x: -34, z: -1425, height: 64 },
+    { x: 36, z: -1590, height: 118 },
+    { x: -39, z: -1755, height: 78 },
+    { x: 38, z: -1920, height: 106 },
+    { x: -35, z: -2085, height: 88 },
   ];
 
   silhouettes.forEach(({ x, z, height }, index) => {
@@ -619,14 +682,52 @@ function createWaterfront(scene) {
   scene.add(reflections);
 }
 
-function createCity(scene, isMobile) {
+function createCity(scene, isMobile, intersectionZs) {
+  const ownedGeometries = [];
+  const ownedMaterials = [];
+  let resourcesDisposed = false;
+  const trackGeometry = (geometry) => {
+    ownedGeometries.push(geometry);
+    return geometry;
+  };
+  const trackMaterial = (material) => {
+    ownedMaterials.push(material);
+    return material;
+  };
+  const disposeResources = () => {
+    if (resourcesDisposed) return;
+    resourcesDisposed = true;
+    ownedGeometries.forEach((geometry) => geometry.dispose());
+    ownedMaterials.forEach((material) => material.dispose());
+  };
+  const setup = createCityGenerator(scene, isMobile, intersectionZs, { trackGeometry, trackMaterial, disposeResources });
+  return {
+    next() {
+      try {
+        return setup.next();
+      } catch (error) {
+        disposeResources();
+        throw error;
+      }
+    },
+    return() {
+      const result = setup.return();
+      disposeResources();
+      return result;
+    },
+  };
+}
+
+function* createCityGenerator(scene, isMobile, intersectionZs, resources) {
+  const { trackGeometry, trackMaterial, disposeResources } = resources;
+  let finalized = false;
   const buildingGeometries = [
-    new THREE.BoxGeometry(1, 1, 1),
-    createProfiledTowerGeometry(false),
-    new THREE.CylinderGeometry(0.5, 0.48, 1, 20, 1),
-    createProfiledTowerGeometry(true),
+    trackGeometry(new THREE.BoxGeometry(1, 1, 1)),
+    trackGeometry(createProfiledTowerGeometry(false)),
+    trackGeometry(new THREE.CylinderGeometry(0.5, 0.48, 1, 20, 1)),
+    trackGeometry(createProfiledTowerGeometry(true)),
   ];
-  const buildingMaterial = new THREE.MeshPhysicalMaterial({
+  const buildingMaterial = trackMaterial(new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     metalness: 0.56,
     roughness: 0.24,
@@ -635,42 +736,49 @@ function createCity(scene, isMobile) {
     emissive: 0x0b1426,
     emissiveIntensity: 0.12,
     envMapIntensity: 1.15,
-  });
-  const buildingCapacity = isMobile ? 220 : 360;
+  }));
+  const buildingCapacity = 620;
   const buildings = buildingGeometries.map((geometry) => (
     new THREE.InstancedMesh(geometry, buildingMaterial, buildingCapacity)
   ));
-  const cityLightMaterial = createAnimatedCityLightMaterial();
-  const windowGeometry = new THREE.PlaneGeometry(1, 1);
-  const windowCapacity = isMobile ? 80000 : 120000;
+  yield;
+  const cityLightMaterial = trackMaterial(createAnimatedCityLightMaterial());
+  const windowGeometry = trackGeometry(new THREE.PlaneGeometry(1, 1));
+  const windowCapacity = isMobile ? 118000 : 178000;
   const windowLightAttributes = addCityLightAttributes(windowGeometry, windowCapacity);
   const windows = new THREE.InstancedMesh(windowGeometry, cityLightMaterial, windowCapacity);
   windows.instanceMatrix.setUsage(THREE.StaticDrawUsage);
-  const edgeGeometry = new THREE.BoxGeometry(1, 1, 1);
-  const edgeCapacity = isMobile ? 200 : 400;
+  yield;
+  const edgeGeometry = trackGeometry(new THREE.BoxGeometry(1, 1, 1));
+  const edgeCapacity = isMobile ? 900 : 1500;
   const edgeLightAttributes = addCityLightAttributes(edgeGeometry, edgeCapacity);
   const edgeLights = new THREE.InstancedMesh(edgeGeometry, cityLightMaterial, edgeCapacity);
-  const beaconGeometry = new THREE.SphereGeometry(0.3, 8, 6);
+  const beaconGeometry = trackGeometry(new THREE.SphereGeometry(0.3, 8, 6));
   const beaconCapacity = isMobile ? 32 : 64;
   const beaconLightAttributes = addCityLightAttributes(beaconGeometry, beaconCapacity);
   const roofBeacons = new THREE.InstancedMesh(beaconGeometry, cityLightMaterial, beaconCapacity);
+  yield;
   const rotatingRoofLights = [];
+  const facadeBandGeometry = trackGeometry(new THREE.BoxGeometry(1, 0.09, 1));
+  const facadeBandMaterial = trackMaterial(new THREE.MeshStandardMaterial({ color: 0x303d50, metalness: 0.52, roughness: 0.34 }));
   const facadeBands = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1, 0.09, 1),
-    new THREE.MeshStandardMaterial({ color: 0x303d50, metalness: 0.52, roughness: 0.34 }),
-    isMobile ? 5200 : 12000,
+    facadeBandGeometry,
+    facadeBandMaterial,
+    isMobile ? 8000 : 16000,
   );
-  const roofGeometry = new THREE.BoxGeometry(1, 1, 1);
+  const roofGeometry = trackGeometry(new THREE.BoxGeometry(1, 1, 1));
+  const rooftopMaterial = trackMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.16, roughness: 0.58 }));
   const rooftops = new THREE.InstancedMesh(
     roofGeometry,
-    new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.16, roughness: 0.58 }),
-    isMobile ? 160 : 300,
+    rooftopMaterial,
+    isMobile ? 360 : 620,
   );
-  const balconyGeometry = new THREE.BoxGeometry(1, 0.12, 1);
+  const balconyGeometry = trackGeometry(new THREE.BoxGeometry(1, 0.12, 1));
+  const balconyMaterial = trackMaterial(new THREE.MeshStandardMaterial({ color: 0x8791a0, metalness: 0.42, roughness: 0.36 }));
   const balconies = new THREE.InstancedMesh(
     balconyGeometry,
-    new THREE.MeshStandardMaterial({ color: 0x8791a0, metalness: 0.42, roughness: 0.36 }),
-    isMobile ? 1800 : 4600,
+    balconyMaterial,
+    isMobile ? 3200 : 6800,
   );
   const buildingDummy = new THREE.Object3D();
   const windowDummy = new THREE.Object3D();
@@ -682,13 +790,31 @@ function createCity(scene, isMobile) {
   const random = createSeededRandom(71023);
   const windowRandom = createSeededRandom(81241);
   const accentRandom = createSeededRandom(49483);
-  const rotatingMastGeometry = new THREE.CylinderGeometry(0.035, 0.055, 1.15, 6);
-  const rotatingBeamGeometry = new THREE.BoxGeometry(1.45, 0.045, 0.075);
-  const rotatingTipGeometry = new THREE.SphereGeometry(0.09, 8, 6);
-  const rotatingMastMaterial = new THREE.MeshStandardMaterial({ color: 0x7d8ca0, metalness: 0.55, roughness: 0.32 });
-  const rotatingBeamMaterial = new THREE.MeshBasicMaterial({ color: 0x00bfff, toneMapped: false });
-  const rotatingTipMaterial = new THREE.MeshBasicMaterial({ color: 0xdc143c, toneMapped: false });
-  const buildingColors = [0x27364b, 0x35465d, 0x657283, 0x1d2b3d, 0x536479, 0x2d405d];
+  const rotatingMastGeometry = trackGeometry(new THREE.CylinderGeometry(0.035, 0.055, 1.15, 6));
+  const rotatingBeamGeometry = trackGeometry(new THREE.BoxGeometry(1.45, 0.045, 0.075));
+  const rotatingTipGeometry = trackGeometry(new THREE.SphereGeometry(0.09, 8, 6));
+  const rotatingMastMaterial = trackMaterial(new THREE.MeshStandardMaterial({ color: 0x7d8ca0, metalness: 0.55, roughness: 0.32 }));
+  const rotatingBeamMaterial = trackMaterial(new THREE.MeshBasicMaterial({ color: 0x00bfff, toneMapped: false }));
+  const rotatingTipMaterial = trackMaterial(new THREE.MeshBasicMaterial({ color: 0xdc143c, toneMapped: false }));
+  const districtHeightRanges = [
+    [20, 38], [28, 48], [48, 80], [42, 75], [36, 68], [62, 115],
+    [26, 54], [50, 92], [18, 38], [72, 132], [32, 70], [26, 60], [22, 52],
+  ];
+  const districtPalettes = [
+    [0x27364b, 0x35465d, 0x536479],
+    [0x30445e, 0x526479, 0x778698],
+    [0x193b5a, 0x245276, 0x38647c],
+    [0x292f57, 0x3c4771, 0x536181],
+    [0x283c50, 0x3c5365, 0x596878],
+    [0x34445b, 0x53647b, 0x777e8d],
+    [0x263e52, 0x3b566a, 0x647384],
+    [0x1e4051, 0x2d6070, 0x4c7782],
+    [0x243b3b, 0x36554f, 0x526b5c],
+    [0x394659, 0x586579, 0x738091],
+    [0x3a334e, 0x514365, 0x6a5878],
+    [0x2c3e55, 0x415a71, 0x667587],
+    [0x3b3546, 0x514052, 0x665260],
+  ];
   let buildingCounts = buildings.map(() => 0);
   let buildingIndex = 0;
   let windowIndex = 0;
@@ -733,17 +859,23 @@ function createCity(scene, isMobile) {
     });
   };
 
-  const rows = isMobile ? 22 : 34;
+  const rows = isMobile ? 57 : 65;
+  const rowSpacing = isMobile ? 42 : 36;
+  const intersectionRows = new Set(intersectionZs.map((z) => THREE.MathUtils.clamp(
+    Math.round((-24 - z) / rowSpacing),
+    0,
+    rows - 1,
+  )));
   const lanes = [29, 57, 88, 123, 162];
   let rowIndex = 0;
-  let finalized = false;
   const buildNextBatch = () => {
     if (finalized) return true;
     const endRow = Math.min(rowIndex + 1, rows);
     for (; rowIndex < endRow; rowIndex += 1) {
       const row = rowIndex;
-    const district = Math.min(4, Math.floor((row / rows) * 5));
-    const z = -24 - row * 30 + (random() - 0.5) * 8;
+    const district = Math.min(12, Math.floor((row / rows) * districtHeightRanges.length));
+    const z = -24 - row * rowSpacing + (random() - 0.5) * 8;
+    if (intersectionRows.has(row)) continue;
     for (let sideIndex = 0; sideIndex < 2; sideIndex += 1) {
       const side = sideIndex === 0 ? -1 : 1;
       for (let lane = 0; lane < lanes.length && buildingIndex < buildingCapacity; lane += 1) {
@@ -753,13 +885,7 @@ function createCity(scene, isMobile) {
       const commercial = type === 0;
       const width = ((lane === 0 ? 11 : 13) + random() * (lane === 0 ? 5 : 10)) * (commercial ? 1.24 : 1);
       const depth = (13 + random() * 13) * (commercial ? 1.2 : 1);
-      const districtHeights = [
-        [22, 38],
-        [38, 63],
-        [48, 78],
-        [32, 52],
-        [24, 55],
-      ][district];
+      const districtHeights = districtHeightRanges[district];
       let height = districtHeights[0] + random() * districtHeights[1];
       if (commercial) height = Math.min(height, 25 + random() * 30);
       if (random() < 0.11) height += 18 + random() * 30;
@@ -772,7 +898,8 @@ function createCity(scene, isMobile) {
       const mesh = buildings[type];
       const typeIndex = buildingCounts[type];
       mesh.setMatrixAt(typeIndex, buildingDummy.matrix);
-      mesh.setColorAt(typeIndex, new THREE.Color(buildingColors[Math.floor(random() * buildingColors.length)]));
+      const districtColors = districtPalettes[district];
+      mesh.setColorAt(typeIndex, new THREE.Color(districtColors[Math.floor(random() * districtColors.length)]));
       buildingCounts[type] += 1;
 
       const floors = Math.max(4, Math.floor(height / 4.1));
@@ -920,30 +1047,7 @@ function createCity(scene, isMobile) {
   finalized = true;
   return true;
   };
-  const dispose = () => {
-    [
-      ...buildingGeometries,
-      windowGeometry,
-      edgeGeometry,
-      beaconGeometry,
-      facadeBands.geometry,
-      roofGeometry,
-      balconyGeometry,
-      rotatingMastGeometry,
-      rotatingBeamGeometry,
-      rotatingTipGeometry,
-    ].forEach((geometry) => geometry.dispose());
-    [
-      buildingMaterial,
-      cityLightMaterial,
-      facadeBands.material,
-      rooftops.material,
-      balconies.material,
-      rotatingMastMaterial,
-      rotatingBeamMaterial,
-      rotatingTipMaterial,
-    ].forEach((material) => material.dispose());
-  };
+  const dispose = disposeResources;
   return {
     windows,
     buildNextBatch,
@@ -958,12 +1062,12 @@ function createCity(scene, isMobile) {
 }
 
 function createParks(scene, roadCurve, isMobile) {
-  const parkCount = 8;
+  const parkCount = isMobile ? 9 : 13;
   const parkGeometry = new THREE.BoxGeometry(15, 0.12, 24);
   const parkMaterial = new THREE.MeshStandardMaterial({ color: 0x213a31, roughness: 0.96 });
   const parks = new THREE.InstancedMesh(parkGeometry, parkMaterial, parkCount);
   const dummy = new THREE.Object3D();
-  const trunkCount = isMobile ? 16 : 24;
+  const trunkCount = isMobile ? 18 : 32;
   const trunks = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.16, 0.24, 2.4, 5),
     new THREE.MeshStandardMaterial({ color: 0x403b35, roughness: 0.9 }),
@@ -975,7 +1079,7 @@ function createParks(scene, roadCurve, isMobile) {
     trunkCount,
   );
   const roadSide = new THREE.Vector3();
-  const parkFractions = [0.07, 0.19, 0.31, 0.43, 0.56, 0.68, 0.81, 0.93];
+  const parkFractions = Array.from({ length: parkCount }, (_, index) => (index + 1) / (parkCount + 1));
   let treeInstance = 0;
 
   parkFractions.forEach((fraction, index) => {
@@ -1086,12 +1190,12 @@ function createClouds(scene, isMobile, roadCurve) {
 }
 
 function createParticles(scene, isMobile) {
-  const count = isMobile ? 220 : 520;
+  const count = isMobile ? 160 : 420;
   const positions = new Float32Array(count * 3);
   for (let index = 0; index < count; index += 1) {
     positions[index * 3] = (Math.random() - 0.5) * 440;
     positions[index * 3 + 1] = Math.random() * 72 - 4;
-    positions[index * 3 + 2] = 45 - Math.random() * 1130;
+    positions[index * 3 + 2] = 45 - Math.random() * 2350;
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
@@ -1108,12 +1212,15 @@ function createParticles(scene, isMobile) {
   return particles;
 }
 
-export default function HeroScene({ onReady, onStageChange }) {
+export default function HeroScene({ onReady, onStageChange, isActive = true }) {
   const canvasRef = useRef(null);
   const onReadyRef = useRef(onReady);
   const onStageChangeRef = useRef(onStageChange);
+  const tickerControlRef = useRef(null);
+  const isActiveRef = useRef(isActive);
   onReadyRef.current = onReady;
   onStageChangeRef.current = onStageChange;
+  isActiveRef.current = isActive;
   const [webglAvailable, setWebglAvailable] = useState(true);
   const [sceneReady, setSceneReady] = useState(false);
 
@@ -1153,24 +1260,25 @@ export default function HeroScene({ onReady, onStageChange }) {
     const scene = new THREE.Scene();
     const environment = createNightEnvironment();
     scene.environment = environment;
-    scene.environmentIntensity = 0.88;
-    scene.fog = new THREE.FogExp2(0x0b1426, isMobile ? 0.00032 : 0.00024);
-    const camera = new THREE.PerspectiveCamera(isMobile ? 56 : 48, 1, 0.1, 1500);
+    scene.environmentIntensity = 1.08;
+    scene.fog = new THREE.FogExp2(0x0b1426, isMobile ? 0.00017 : 0.00013);
+    const camera = new THREE.PerspectiveCamera(isMobile ? 56 : 48, 1, 0.1, 4200);
+    camera.up.set(0, 1, 0);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1 : 1.4));
     renderer.setClearColor(0x050914, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
 
-    const ambient = new THREE.HemisphereLight(0x287bff, 0x050914, 0.68);
+    const ambient = new THREE.HemisphereLight(0x287bff, 0x050914, 0.82);
     const sun = new THREE.DirectionalLight(0xa9c8ff, 1.35);
     const skyFill = new THREE.DirectionalLight(0x287bff, 0.62);
     const crimsonFill = new THREE.DirectionalLight(0xdc143c, 0.3);
     sun.position.set(-150, 260, 180);
-    sun.target.position.set(0, 0, -470);
-    skyFill.position.set(210, 125, -520);
+    sun.target.position.set(0, 0, -1150);
+    skyFill.position.set(210, 125, -1150);
     crimsonFill.position.set(145, 55, -270);
-    crimsonFill.target.position.set(0, 0, -470);
+    crimsonFill.target.position.set(0, 0, -1150);
     sun.castShadow = !isMobile;
     sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.camera.left = -230;
@@ -1178,7 +1286,7 @@ export default function HeroScene({ onReady, onStageChange }) {
     sun.shadow.camera.top = 160;
     sun.shadow.camera.bottom = -160;
     sun.shadow.camera.near = 0.5;
-    sun.shadow.camera.far = 1500;
+    sun.shadow.camera.far = 3000;
     sun.shadow.bias = -0.00015;
     sun.shadow.radius = 3;
     sun.shadow.blurSamples = 8;
@@ -1186,7 +1294,7 @@ export default function HeroScene({ onReady, onStageChange }) {
     scene.add(ambient, sun, sun.target, skyFill, crimsonFill, crimsonFill.target);
 
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(520, 1450),
+      new THREE.PlaneGeometry(600, 2680),
       new THREE.MeshStandardMaterial({
         color: 0x0b1426,
         metalness: 0.02,
@@ -1196,13 +1304,14 @@ export default function HeroScene({ onReady, onStageChange }) {
       }),
     );
     ground.rotation.x = -Math.PI / 2;
-    ground.position.set(0, -2.35, -485);
+    ground.position.set(0, -2.35, -1080);
     ground.receiveShadow = !isMobile;
     scene.add(ground);
 
-    createMountainLine(scene);
-    const city = createCity(scene, isMobile);
+    createMountainLine(scene, -2500);
     const road = createRoad(scene, isMobile);
+    const citySetup = createCity(scene, isMobile, road.intersectionZs);
+    let city = null;
     let drones = [];
     let clouds = [];
     let particles = null;
@@ -1215,19 +1324,18 @@ export default function HeroScene({ onReady, onStageChange }) {
     let targetPath;
     let cameraBankGoal = 0;
     let currentCameraBank = 0;
-    let pointerX = 0;
-    let pointerY = 0;
-    let targetX = 0;
-    let targetY = 0;
+    let journeyHasStarted = false;
     let journeyProgress = 0;
     let journeyStops = [];
     let disposed = false;
     let cityBuilt = false;
+    let shadersReady = false;
     let firstFrameRendered = false;
     let pageVisible = document.visibilityState !== "hidden";
     let tickerActive = false;
     let resizeObserver;
     let idleHandle = 0;
+    let citySetupFrame = 0;
     let cityBuildFrame = 0;
     let decorationFrame = 0;
     let decorationIndex = 0;
@@ -1267,21 +1375,35 @@ export default function HeroScene({ onReady, onStageChange }) {
       const maxScroll = Math.max(ScrollTrigger.maxScroll(window), 1);
       const routes = [
         { id: "home", position: [0, 34, 32], target: [0, 26, -130], progress: 0 },
-        { id: "about", position: [-13, 22, -100], target: [-2, 24, -225] },
-        { id: "work", position: [13, 29, -235], target: [1, 26, -375] },
-        { id: "process", position: [-15, 23, -370], target: [-2, 25, -505] },
-        { id: "photography", position: [15, 31, -515], target: [2, 28, -655] },
-        { id: "skills", position: [-13, 25, -665], target: [-1, 25, -805] },
-        { id: "learning", position: [13, 32, -820], target: [1, 28, -945] },
-        { id: "contact", position: [10, 62, -935], target: [0, 34, -1040] },
-        { id: "contact", position: [120, 190, -810], target: [0, 28, -535], progress: 1 },
-      ];
+        { id: "about", position: [-8, 24, -145], target: [2, 22, -285] },
+        { id: "education", position: [13, 28, -310], target: [5, 24, -455] },
+        { id: "skills", position: [10, 25, -470], target: [-2, 24, -615] },
+        { id: "work", position: [-7, 31, -635], target: [-17, 26, -770] },
+        { id: "process", position: [-17, 25, -770], target: [-16, 24, -875] },
+        { id: "photography", position: [-9, 29, -870], target: [2, 25, -1015] },
+        { id: "internships", position: [9, 27, -1015], target: [16, 26, -1160] },
+        { id: "certifications", position: [-15, 36, -1170], target: [-12, 29, -1315] },
+        { id: "achievements", position: [-10, 27, -1325], target: [3, 25, -1460] },
+        { id: "workshops", position: [12, 35, -1475], target: [18, 28, -1615] },
+        { id: "coding-profiles", position: [15, 27, -1635], target: [4, 25, -1775] },
+        { id: "leadership", position: [5, 33, -1790], target: [-12, 27, -1925] },
+        { id: "resume", position: [-12, 34, -1940], target: [-5, 29, -2070] },
+        { id: "contact", position: [-4, 66, -2080], target: [14, 29, -2225] },
+      ].filter((stop) => stop.progress !== undefined || root.querySelector(`#${stop.id}`));
+      let previousProgress = -0.0001;
       journeyStops = routes.map((stop) => {
         if (stop.progress !== undefined) return stop;
         const section = root.querySelector(`#${stop.id}`);
         const documentTop = section ? section.getBoundingClientRect().top + window.scrollY : 0;
-        return { ...stop, progress: THREE.MathUtils.clamp(documentTop / maxScroll, 0, 1) };
+        const progress = THREE.MathUtils.clamp(Math.max(documentTop / maxScroll, previousProgress + 0.0001), 0, 1);
+        previousProgress = progress;
+        return { ...stop, progress };
       });
+      if (journeyStops.length < 1) {
+        journeyStops = [
+          { id: "home", position: [0, 34, 32], target: [0, 26, -130], progress: 0 },
+        ];
+      }
       const horizontalScale = isMobile ? 0.78 : 1;
       const heightScale = isMobile ? 0.88 : 1;
       const cameraPoints = journeyStops.map((stop) => new THREE.Vector3(
@@ -1320,18 +1442,20 @@ export default function HeroScene({ onReady, onStageChange }) {
       const tangentBefore = cameraPath.getTangent(Math.max(pathProgress - 0.02, 0));
       const tangentAfter = cameraPath.getTangent(Math.min(pathProgress + 0.02, 1));
       const turn = tangentBefore.x * tangentAfter.z - tangentBefore.z * tangentAfter.x;
-      cameraBankGoal = THREE.MathUtils.clamp(turn * 1.4, -0.035, 0.035);
+      const bankBlend = THREE.MathUtils.smoothstep(progress, 0, 0.01);
+      cameraBankGoal = THREE.MathUtils.clamp(turn * 1.4, -0.035, 0.035) * bankBlend;
       if (reducedMotion) {
         camera.position.copy(cameraGoalPosition);
         currentCameraTarget.copy(cameraGoalTarget);
         currentCameraBank = cameraBankGoal;
+        camera.up.set(0, 1, 0);
         camera.lookAt(currentCameraTarget);
-        camera.rotateZ(currentCameraBank);
+        if (currentCameraBank !== 0) camera.rotateZ(currentCameraBank);
       }
     };
 
     const renderFrame = () => {
-      if (disposed) return;
+      if (disposed || !cityBuilt || !shadersReady) return;
       renderer.render(scene, camera);
       if (cityBuilt && !firstFrameRendered) {
         firstFrameRendered = true;
@@ -1342,16 +1466,40 @@ export default function HeroScene({ onReady, onStageChange }) {
 
     const buildCityFrame = () => {
       cityBuildFrame = 0;
-      if (disposed) return;
+      if (disposed || !city) return;
       cityBuilt = city.buildNextBatch();
-      if (cityBuilt) {
-        onStageChangeRef.current?.({ scene: true });
-        scheduleDecorations();
-        if (!reducedMotion) setTickerActive(pageVisible);
-        onStageChangeRef.current?.({ animation: true });
+      if (!cityBuilt) {
+        cityBuildFrame = window.requestAnimationFrame(buildCityFrame);
+        return;
       }
-      renderFrame();
-      if (!cityBuilt) cityBuildFrame = window.requestAnimationFrame(buildCityFrame);
+      onStageChangeRef.current?.({ scene: true });
+      setTickerActive(isActiveRef.current);
+      onStageChangeRef.current?.({ animation: true });
+      renderer.compileAsync(scene, camera)
+        .then(() => {
+          if (disposed) return;
+          shadersReady = true;
+          renderFrame();
+          scheduleDecorations();
+        })
+        .catch((error) => {
+          if (disposed) return;
+          console.warn("Smart City shader preparation failed; rendering without precompilation.", error);
+          shadersReady = true;
+          renderFrame();
+          scheduleDecorations();
+        });
+    };
+    const advanceCitySetup = () => {
+      citySetupFrame = 0;
+      if (disposed) return;
+      const step = citySetup.next();
+      if (step.done) {
+        city = step.value;
+        cityBuildFrame = window.requestAnimationFrame(buildCityFrame);
+      } else {
+        citySetupFrame = window.requestAnimationFrame(advanceCitySetup);
+      }
     };
 
     const resize = () => {
@@ -1364,14 +1512,8 @@ export default function HeroScene({ onReady, onStageChange }) {
       renderFrame();
     };
 
-    const updatePointer = (event) => {
-      if (event.pointerType !== "mouse" || reducedMotion) return;
-      targetX = (event.clientX / window.innerWidth - 0.5) * 2;
-      targetY = (0.5 - event.clientY / window.innerHeight) * 2;
-    };
-
     const updateJourney = (trigger) => {
-      journeyProgress = trigger.progress;
+      journeyProgress = isActiveRef.current ? trigger.progress : 0;
       setCameraGoal(journeyProgress);
       if (reducedMotion) renderFrame();
     };
@@ -1382,16 +1524,20 @@ export default function HeroScene({ onReady, onStageChange }) {
       const deltaSeconds = Math.min(deltaTime / 1000, 0.05);
       const cameraEase = 1 - Math.exp(-deltaSeconds * 5.2);
       const targetEase = 1 - Math.exp(-deltaSeconds * 6.2);
-      pointerX += (targetX - pointerX) * 0.025;
-      pointerY += (targetY - pointerY) * 0.025;
       setCameraGoal(journeyProgress);
-      cameraGoalPosition.x += pointerX * 0.8;
-      cameraGoalPosition.y += pointerY * 0.35 + Math.sin(elapsed * 0.18) * 0.16;
-      camera.position.lerp(cameraGoalPosition, cameraEase);
-      currentCameraTarget.lerp(cameraGoalTarget, targetEase);
-      currentCameraBank += (cameraBankGoal - currentCameraBank) * cameraEase;
-      camera.lookAt(currentCameraTarget.x + pointerX * 0.35, currentCameraTarget.y, currentCameraTarget.z);
-      camera.rotateZ(currentCameraBank);
+      if (journeyProgress > 0) journeyHasStarted = true;
+      if (!journeyHasStarted) {
+        camera.position.copy(cameraGoalPosition);
+        currentCameraTarget.copy(cameraGoalTarget);
+        currentCameraBank = 0;
+      } else {
+        camera.position.lerp(cameraGoalPosition, cameraEase);
+        currentCameraTarget.lerp(cameraGoalTarget, targetEase);
+        currentCameraBank += (cameraBankGoal - currentCameraBank) * cameraEase;
+      }
+      camera.up.set(0, 1, 0);
+      camera.lookAt(currentCameraTarget);
+      if (currentCameraBank !== 0) camera.rotateZ(currentCameraBank);
       city.updateLights(elapsed);
 
       for (let index = 0; index < road.cars.count; index += 1) {
@@ -1468,22 +1614,29 @@ export default function HeroScene({ onReady, onStageChange }) {
     };
 
     const setTickerActive = (active) => {
-      if (active && !tickerActive) {
+      const shouldRun = active && pageVisible && !reducedMotion && cityBuilt;
+      if (shouldRun && !tickerActive) {
         gsap.ticker.add(animate);
         tickerActive = true;
-      } else if (!active && tickerActive) {
+      } else if (!shouldRun && tickerActive) {
         gsap.ticker.remove(animate);
         tickerActive = false;
       }
     };
+    tickerControlRef.current = setTickerActive;
 
     const onVisibilityChange = () => {
       pageVisible = document.visibilityState !== "hidden";
-      if (!reducedMotion && cityBuilt) setTickerActive(pageVisible);
+      if (cityBuilt) setTickerActive(pageVisible && isActiveRef.current);
       renderFrame();
     };
 
     refreshJourneyStops();
+    setCameraGoal(0);
+    camera.position.copy(cameraGoalPosition);
+    currentCameraTarget.copy(cameraGoalTarget);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(currentCameraTarget);
     const journeyTrigger = ScrollTrigger.create({
       trigger: root,
       start: "top top",
@@ -1498,29 +1651,29 @@ export default function HeroScene({ onReady, onStageChange }) {
     setCameraGoal(journeyProgress);
     if (!reducedMotion) currentCameraTarget.copy(cameraGoalTarget);
     resize();
-    scheduleDecorations();
     if ("ResizeObserver" in window) {
       resizeObserver = new ResizeObserver(resize);
       resizeObserver.observe(cityLayer);
     } else {
       window.addEventListener("resize", resize, { passive: true });
     }
-    window.addEventListener("pointermove", updatePointer, { passive: true });
     document.addEventListener("visibilitychange", onVisibilityChange);
     if (reducedMotion) renderFrame();
-    cityBuildFrame = window.requestAnimationFrame(buildCityFrame);
+    citySetupFrame = window.requestAnimationFrame(advanceCitySetup);
 
     return () => {
       disposed = true;
+      tickerControlRef.current = null;
       if (tickerActive) gsap.ticker.remove(animate);
-      if (!cityBuilt) city.dispose();
+      if (city && !cityBuilt) city.dispose();
+      else if (!city) citySetup.return();
       if (idleHandle && "cancelIdleCallback" in window) window.cancelIdleCallback(idleHandle);
+      if (citySetupFrame) window.cancelAnimationFrame(citySetupFrame);
       if (cityBuildFrame) window.cancelAnimationFrame(cityBuildFrame);
       if (decorationFrame) window.cancelAnimationFrame(decorationFrame);
       resizeObserver?.disconnect();
       journeyTrigger.kill();
       window.removeEventListener("resize", resize);
-      window.removeEventListener("pointermove", updatePointer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       const geometries = new Set();
       const uniqueMaterials = new Set();
@@ -1542,6 +1695,10 @@ export default function HeroScene({ onReady, onStageChange }) {
       renderer.dispose();
     };
   }, []);
+
+  useEffect(() => {
+    tickerControlRef.current?.(isActive);
+  }, [isActive]);
 
   return (
     <div className={`hero-city-scene${webglAvailable ? "" : " is-fallback"}`} aria-hidden="true">

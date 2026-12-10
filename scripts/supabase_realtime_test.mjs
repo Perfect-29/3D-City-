@@ -19,6 +19,7 @@ const tables = [
   "experience",
   "achievements",
   "certifications",
+  "publications",
   "social_links",
   "website_settings",
 ];

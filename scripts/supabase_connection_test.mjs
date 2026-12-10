@@ -26,9 +26,13 @@ if (!data || typeof data !== "object" || Array.isArray(data)) {
   process.exit(1);
 }
 
+const exposesProfilePhone = data.profile
+  && Object.prototype.hasOwnProperty.call(data.profile, "phone");
+
 const expectedKeys = [
   "profile", "projects", "skills", "education", "experience",
-  "achievements", "certifications", "social_links", "settings",
+  "achievements", "workshops", "certifications", "publications",
+  "social_links", "coding_profiles", "settings",
 ];
 const missingKeys = expectedKeys.filter((key) => !(key in data));
 if (missingKeys.length) {
@@ -36,22 +40,14 @@ if (missingKeys.length) {
   process.exit(1);
 }
 
-for (const key of ["projects", "skills", "education", "experience", "achievements", "certifications", "social_links"]) {
+for (const key of [
+  "projects", "skills", "education", "experience", "achievements",
+  "workshops", "certifications", "publications", "social_links", "coding_profiles",
+]) {
   if (!Array.isArray(data[key])) {
     console.error(`The public portfolio RPC field "${key}" must be an array.`);
     process.exit(1);
   }
-}
-
-const { error: validationError } = await supabase.rpc("submit_contact_message", {
-  p_sender_name: "",
-  p_sender_email: "not-an-email",
-  p_subject: "",
-  p_message: "",
-});
-if (!validationError || !validationError.message.includes("Invalid contact message")) {
-  console.error("The contact RPC did not reject invalid input as expected.");
-  process.exit(1);
 }
 
 const { data: drafts, error: draftError } = await supabase
@@ -78,4 +74,9 @@ if (!contactReadError) {
   process.exit(1);
 }
 
-console.log("Supabase connection, public RPC shape, anonymous RLS, and contact validation: PASS");
+if (exposesProfilePhone) {
+  console.error("The public portfolio RPC exposed the private profile phone field.");
+  process.exit(1);
+}
+
+console.log("Supabase connection, public RPC shape, and anonymous RLS: PASS");

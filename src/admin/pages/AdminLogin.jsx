@@ -5,7 +5,7 @@ import { supabase, isSupabaseConfigured } from "../../lib/supabase.js";
 import { isActiveAdmin } from "../../services/adminAuthService.js";
 
 export default function AdminLogin() {
-  const [email, setEmail] = useState("admin@rokith.dev");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -119,7 +119,7 @@ export default function AdminLogin() {
         <span className="admin-login-eyebrow">SECURE OWNER ACCESS</span>
         <h1>Welcome back.</h1>
         <p>Sign in to manage your portfolio.</p>
-        <label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="admin@rokith.dev" autoComplete="email" required /></label>
+        <label>Email address<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" autoComplete="email" required /></label>
         <label>Password<div className="password-field"><input type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter password" autoComplete="current-password" required /><button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? <EyeOff /> : <Eye />}</button></div></label>
         {error && <div className="admin-form-error" role="alert">{error}</div>}
         {resetSent && <div className="admin-form-success" role="status">Password reset instructions sent.</div>}

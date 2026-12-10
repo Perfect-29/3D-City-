@@ -49,9 +49,11 @@ export default function AdminRoute() {
   if (state.error) return <div className="admin-loading" role="alert">{state.error}</div>;
   if (!state.authorized) return <Navigate to="/admin" replace />;
   const knownAdminPaths = [
-    "/admin/dashboard", "/admin/profile", "/admin/hero-image-studio", "/admin/projects", "/admin/skills",
+    "/admin/dashboard", "/admin/profile", "/admin/about", "/admin/hero-image-studio", "/admin/projects", "/admin/skills",
+    "/admin/section-visibility",
     "/admin/education", "/admin/experience", "/admin/achievements",
-    "/admin/certifications", "/admin/social-links", "/admin/resume",
+    "/admin/internships", "/admin/workshops", "/admin/publications",
+    "/admin/certifications", "/admin/social-links", "/admin/coding-profiles", "/admin/resume",
     "/admin/messages", "/admin/settings",
   ];
   if (!knownAdminPaths.includes(location.pathname)) return <Navigate to="/admin/dashboard" replace />;

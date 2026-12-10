@@ -1,6 +1,6 @@
 # Supabase setup and operations
 
-The app's current model stores hero content on `profiles` and settings in `website_settings`; these are intentionally retained rather than duplicated as separate `hero_sections` or `site_settings` tables. The migration history is in `supabase/migrations/`.
+The app's current model stores hero and About content on `profiles` and settings in `website_settings`; these are intentionally retained rather than duplicated as separate `hero_sections` or `site_settings` tables. Internships reuse `experience`, workshops reuse `achievements`, and coding profiles reuse `social_links`. Publications use the additive `publications` table. Social links use the existing protected `social_links` table; the contact-protocol migration permits validated `tel:` links for optional phone contacts. The migration history is in `supabase/migrations/`.
 
 ## Safe workflow
 
@@ -19,7 +19,7 @@ npm run supabase:migrations
 npm run supabase:dry-run
 ```
 
-4. Review the dry-run output and SQL before deployment. After approval, deploy pending migrations:
+4. Review the dry-run output and SQL before deployment. The CMS expansion migration adds publication records, type/category discriminators, RLS policies, and realtime support without removing or rewriting existing content. After approval, deploy pending migrations:
 
 ```powershell
 npm run supabase:deploy
@@ -40,7 +40,7 @@ npm run test:supabase:db
 ## Initial owner setup
 
 1. In Supabase, open Authentication > Users > Add user.
-2. Create `admin@rokith.dev` with a strong private password.
+2. Create your administrator account with a strong private password.
 3. Copy the generated user UUID.
 4. For a different project, update `supabase/bootstrap_first_admin.sql` with that user UUID and email, then execute it from the SQL Editor or an authenticated database-admin session. For the linked project, the existing owner is already configured.
 
@@ -70,7 +70,7 @@ Published portfolio media, including the public resume, is readable publicly. Up
 
 ## 6. Realtime
 
-The migration adds portfolio content tables to the `supabase_realtime` publication. The public hook also refetches after mutations and whenever a subscribed table changes.
+The migration adds portfolio content tables, including `publications`, to the `supabase_realtime` publication. The public hook also refetches after mutations and whenever a subscribed table changes; admin lists share that change signal and reload without opening duplicate channels.
 
 ## 7. Security notes
 

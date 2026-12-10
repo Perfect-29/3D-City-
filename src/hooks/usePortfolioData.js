@@ -1,24 +1,43 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase, isSupabaseConfigured } from "../lib/supabase.js";
 import { getPublicPortfolio, subscribeToPortfolio, unsubscribeFromPortfolio } from "../services/portfolioService.js";
-import * as fallback from "../data.js";
+
+const emptyProfile = {
+  name: "",
+  initials: "RS",
+  role: "",
+  academicRole: "",
+  location: "",
+  email: "",
+  github: "",
+  linkedin: "",
+  resumeUrl: "",
+  resumeFileName: "",
+  photoUrl: "",
+  backgroundUrl: "",
+  backgroundFit: "cover",
+  backgroundPosition: "50% 50%",
+  backgroundRadius: 0,
+  headline: "",
+  subtitle: "",
+  shortIntroduction: "",
+  about: "",
+  careerObjective: "",
+};
 
 const emptyState = {
-  profile: fallback.profile,
-  specialties: fallback.specialties,
-  skills: fallback.skills,
+  profile: emptyProfile,
+  specialties: [],
+  skills: [],
   projects: [],
   education: [],
   experience: [],
-  achievements: fallback.milestones,
+  achievements: [],
+  workshops: [],
   certifications: [],
-  socialLinks: {
-    github: fallback.profile.github,
-    linkedin: fallback.profile.linkedin,
-    instagram: fallback.profile.instagram,
-    email: fallback.profile.email,
-  },
-  repositories: fallback.repositories,
+  publications: [],
+  socialLinks: [],
+  codingProfiles: [],
   settings: {},
 };
 
@@ -26,22 +45,23 @@ function mapPortfolio(portfolio) {
   const dbProfile = portfolio?.profile || null;
   const socials = portfolio?.social_links || [];
   const social = Object.fromEntries(socials.map((item) => [item.platform?.toLowerCase(), item.url]));
+  const emailLink = socials.find((item) => item.platform?.toLowerCase() === "email")?.url || "";
   const studio = portfolio?.settings?.hero_image_studio || {};
   const publishedStudio = studio.published || {};
 
   return {
     profile: dbProfile ? {
-      ...fallback.profile,
-      name: dbProfile.full_name || fallback.profile.name,
-      initials: dbProfile.initials || fallback.profile.initials,
-      role: dbProfile.professional_title || fallback.profile.role,
-      academicRole: dbProfile.academic_background || fallback.profile.academicRole,
-      location: dbProfile.location || fallback.profile.location,
-      email: dbProfile.email || social.email || "",
+      ...emptyProfile,
+      name: dbProfile.full_name || emptyProfile.name,
+      initials: dbProfile.initials || emptyProfile.initials,
+      role: dbProfile.professional_title || "",
+      academicRole: dbProfile.academic_background || "",
+      location: dbProfile.location || "",
+      email: dbProfile.email || emailLink.replace(/^mailto:/i, ""),
       github: social.github || "",
       linkedin: social.linkedin || "",
       resumeUrl: dbProfile.resume_url || "",
-      resumeFileName: dbProfile.resume_filename || "resume.pdf",
+      resumeFileName: dbProfile.resume_filename || "",
       photoUrl: dbProfile.profile_image || "",
       backgroundUrl: publishedStudio.url || dbProfile.profile_background_image || "",
       backgroundFit: publishedStudio.fit || "cover",
@@ -51,15 +71,16 @@ function mapPortfolio(portfolio) {
       subtitle: dbProfile.subtitle || "",
       shortIntroduction: dbProfile.short_introduction || "",
       about: dbProfile.about || "",
-    } : fallback.profile,
-    specialties: dbProfile?.specialties?.length ? dbProfile.specialties : fallback.specialties,
-    skills: portfolio?.skills?.length ? portfolio.skills.map((skill) => ({
+      careerObjective: dbProfile.career_objective || "",
+    } : emptyProfile,
+    specialties: dbProfile?.specialties || [],
+    skills: (portfolio?.skills || []).map((skill) => ({
       name: skill.name,
       category: skill.category,
       mark: skill.icon || skill.name.slice(0, 3),
       level: skill.proficiency,
-    })) : fallback.skills,
-    projects: portfolio?.projects?.length ? portfolio.projects.map((project, index) => ({
+    })),
+    projects: (portfolio?.projects || []).map((project, index) => ({
       number: String(index + 1).padStart(2, "0"),
       year: project.year || "",
       title: project.title,
@@ -80,27 +101,39 @@ function mapPortfolio(portfolio) {
       repo: project.github_url || "",
       demo: project.demo_url || "",
       imageUrl: project.image_url || "",
-    })) : [],
+    })),
     education: portfolio?.education || [],
-    experience: portfolio?.experience?.length ? portfolio.experience.map((item) => {
+    experience: (portfolio?.experience || []).map((item) => {
       const startYear = item.start_date?.slice(0, 4);
       const endYear = item.end_date?.slice(0, 4) || (startYear ? "Present" : "");
       return {
         role: item.role,
         organization: item.company,
+        employmentType: item.employment_type || "",
         period: item.duration || [startYear, endYear].filter(Boolean).join(" — "),
         description: item.description,
         technologies: item.technologies,
       };
-    }) : [],
-    achievements: portfolio?.achievements?.length ? portfolio.achievements.map((item) => ({
+    }),
+    achievements: (portfolio?.achievements || []).map((item) => ({
       label: item.title,
       detail: item.description,
+      organization: item.organization || "",
+      date: item.date || "",
+      imageUrl: item.image_url || "",
       icon: "✳",
-    })) : fallback.milestones,
+    })),
+    workshops: (portfolio?.workshops || []).map((item) => ({
+      title: item.title,
+      organization: item.organization || "",
+      description: item.description || "",
+      date: item.date || "",
+      imageUrl: item.image_url || "",
+    })),
     certifications: portfolio?.certifications || [],
-    socialLinks: social,
-    repositories: fallback.repositories,
+    publications: portfolio?.publications || [],
+    socialLinks: socials,
+    codingProfiles: portfolio?.coding_profiles || [],
     settings: portfolio?.settings || {},
   };
 }
@@ -109,6 +142,7 @@ export function usePortfolioData() {
   const [data, setData] = useState(emptyState);
   const [loading, setLoading] = useState(isSupabaseConfigured);
   const [error, setError] = useState("");
+  const [changeVersion, setChangeVersion] = useState(0);
   const activeRef = useRef(false);
   const requestRef = useRef(0);
 
@@ -123,19 +157,28 @@ export function usePortfolioData() {
     setLoading(true);
     setError("");
 
-    const { data: portfolio, error: portfolioError } = await getPublicPortfolio();
-    if (!activeRef.current || requestId !== requestRef.current) {
-      return { data: portfolio, error: portfolioError };
-    }
-    if (portfolioError) {
-      setError("Portfolio content could not be loaded. Published project and profile data may be unavailable.");
+    try {
+      const { data: portfolio, error: portfolioError } = await getPublicPortfolio();
+      if (!activeRef.current || requestId !== requestRef.current) {
+        return { data: portfolio, error: portfolioError };
+      }
+      if (portfolioError) {
+        setError("Portfolio content could not be loaded. Published project and profile data may be unavailable.");
+        setLoading(false);
+        return { data: null, error: portfolioError };
+      }
+
+      setData(mapPortfolio(portfolio));
+      setLoading(false);
+      return { data: portfolio, error: null };
+    } catch (portfolioError) {
+      if (!activeRef.current || requestId !== requestRef.current) {
+        return { data: null, error: portfolioError };
+      }
+      setError(`Portfolio content could not be loaded: ${portfolioError.message || "the Supabase request failed."}`);
       setLoading(false);
       return { data: null, error: portfolioError };
     }
-
-    setData(mapPortfolio(portfolio));
-    setLoading(false);
-    return { data: portfolio, error: null };
   }, []);
 
   const updateProfile = useCallback((updates) => {
@@ -143,6 +186,14 @@ export function usePortfolioData() {
       ...current,
       profile: { ...current.profile, ...updates },
     }));
+  }, []);
+
+  const updateSetting = useCallback((key, value) => {
+    setData((current) => ({
+      ...current,
+      settings: { ...current.settings, [key]: value },
+    }));
+    setChangeVersion((current) => current + 1);
   }, []);
 
   useEffect(() => {
@@ -153,7 +204,17 @@ export function usePortfolioData() {
 
     activeRef.current = true;
     void refresh();
-    const channel = subscribeToPortfolio(() => void refresh());
+    const channel = subscribeToPortfolio(
+      () => {
+        setChangeVersion((current) => current + 1);
+        void refresh();
+      },
+      (subscriptionError) => {
+        if (activeRef.current) {
+          setError(`Live portfolio updates are unavailable: ${subscriptionError.message || subscriptionError}`);
+        }
+      },
+    );
 
     return () => {
       activeRef.current = false;
@@ -161,5 +222,5 @@ export function usePortfolioData() {
     };
   }, [refresh]);
 
-  return { ...data, loading, error, refresh, updateProfile };
+  return { ...data, loading, error, refresh, updateProfile, updateSetting, changeVersion };
 }

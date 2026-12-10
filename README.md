@@ -26,7 +26,7 @@ The Projects admin editor supports the brief, problem, research, wireframes, vis
 ## Quality checks
 
 ```bash
-npm run test:project
+npm test
 npm run build
 ```
 
@@ -34,4 +34,4 @@ Keep profile, project, education, experience, and contact details accurate. Miss
 
 ## Deploy
 
-Use the default Vite build command `npm run build` and output directory `dist` on Vercel or Netlify. Client-side section anchors do not require additional SPA rewrite rules.
+Use the default Vite build command `npm run build` and output directory `dist` on Vercel or Netlify. The app uses React Router for `/admin` routes, so direct route access requires the SPA rewrites included in `vercel.json` and `public/_redirects`.

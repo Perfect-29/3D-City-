@@ -28,23 +28,22 @@ No application code or database content was changed during this audit.
 - `src/lib/supabase.js` is the only Supabase client factory.
 - `src/lib/supabaseClient.js` is a re-export and preserves the single-client requirement.
 - `src/context/PortfolioContext.jsx` exposes shared portfolio state.
-- `src/hooks/usePortfolioData.js` loads the public RPC, maps database rows to UI models, uses fallback content, refreshes, and subscribes to Realtime changes.
+- `src/hooks/usePortfolioData.js` loads the public RPC, maps database rows to UI models, uses truthful empty states instead of sample portfolio content, and refreshes the shared public/admin state through Realtime.
 - `src/services/portfolioService.js` owns public RPC reads and Realtime subscriptions.
 - `src/services/contactService.js` submits contact messages through `submit_contact_message`.
-- `src/data.js` supplies fallback profile, skills, sample projects, achievements, experience, and repository placeholders.
+- Portfolio profile, projects, skills, education, experience, achievements, workshops, certifications, publications, social links, coding profiles, and public settings are sourced from Supabase.
 
 ### Admin application
 
 - `/admin` is the login route.
-- `/admin/dashboard`, profile, projects, generic CRUD, social links, resume, messages, and settings are protected by `AdminRoute`.
+- `/admin/dashboard`, profile, about, projects, skills, education, experience, internships, achievements, workshops, certifications, publications, social links, coding profiles, resume, messages, and website settings are protected by `AdminRoute`.
 - `AdminRoute` verifies both the authenticated session and an active `admin_users` row.
 - `AdminLayout` provides desktop/mobile navigation and logout.
-- `ProfileAdmin`, `ProjectsAdmin`, and `GenericAdmin` contain profile, image, project, document, and CRUD workflows.
-- No dedicated `HeroImageStudio.jsx` or `/admin/hero-image-studio` route exists in the current source.
+- `ProfileAdmin`, `ProjectsAdmin`, `GenericAdmin`, and `HeroImageStudio` contain profile, image, project, document, and CRUD workflows.
 
 ### Supabase
 
-Existing migrations define profiles, projects, skills, education, experience, achievements, certifications, social links, messages, settings, activity logs, submission limits, RLS, the `is_admin` function, public RPC reads, contact submission validation/rate limiting, publishing helpers, and Realtime publication.
+Existing migrations define profiles, projects, skills, education, experience, achievements, certifications, publications, social/coding links, messages, settings, activity logs, submission limits, RLS, the `is_admin` function, public RPC reads, contact submission validation/rate limiting, publishing helpers, and Realtime publication. Internships reuse `experience`; workshops reuse `achievements` with a type discriminator.
 
 Storage migrations define public buckets for profile, project, achievement, certification, and document media. The completion migration includes:
 
@@ -64,7 +63,7 @@ RLS and table/storage grants restrict writes to active admins. Public reads use 
 - Existing project dialog keyboard handling and focus restoration.
 - Existing reduced-motion branches in preload, Lenis, Three.js, and interaction effects.
 - Existing contact fallback email behavior and server-side rate limiting.
-- Reusable fallback data and shared portfolio context.
+- Empty states for missing published content and shared portfolio context.
 - Existing source invariant tests cover security, storage, auth, motion, and image publishing paths.
 - Responsive public and admin breakpoints already exist.
 
@@ -72,7 +71,7 @@ RLS and table/storage grants restrict writes to active admins. Public reads use 
 
 ### Required implementation gaps
 
-1. **Hero Image Studio is absent.** Profile background uploading currently exists inside `ProfileAdmin`, not as the required large dedicated workspace. A draft/published setting model is not currently read in the public Hero mapping.
+1. **Hero Image Studio is implemented.** The protected management page uses the existing profile-media bucket, draft/published settings, and profile background field. The standalone background uploader has been removed from Profile so the public hero image has one management surface.
 2. **Public sections need a controlled visual upgrade.** The current public implementation is polished but its CSS contains a large legacy public system beside the active `portfolio-*` system, increasing maintenance and specificity risk.
 3. **Skills are disconnected from live data.** `Skills` uses a hard-coded `skillGroups` array rather than `usePortfolio().skills`.
 4. **Education and experience have partial fallback behavior.** Public rendering is driven from mixed database/fallback fields and should be normalized with a shared mapping helper.
@@ -90,7 +89,7 @@ RLS and table/storage grants restrict writes to active admins. Public reads use 
 
 ### Supabase and content risks
 
-- The profile hero currently uploads and publishes immediately. The prompt requires a draft-and-explicit-publish Studio workflow backed by existing `profiles.profile_background_image` and `website_settings.hero_image_studio`.
+- Hero image changes use the draft-and-explicit-publish Studio workflow backed by existing `profiles.profile_background_image` and `website_settings.hero_image_studio`; live Supabase writes still require verification against the connected project.
 - Several fallback fields and README instructions still describe placeholder concepts. These must not be replaced with invented claims.
 - `ProfileAdmin` can update profile fields and publish `"Changes saved and published."` directly; save/publish semantics vary across admin pages.
 - Project titles and concept descriptions do not currently prove real work; presentation must remain clearly identified unless accurate content replaces placeholders.
@@ -159,13 +158,15 @@ No secret values were printed during the audit.
 - Saving creates or updates a draft; publishing explicitly updates the live hero image and settings.
 - Remove requires confirmation and safely handles local, draft, and published states.
 - Published hero settings update the live public Hero through existing shared context and Realtime behavior.
+- The centrally managed hero image appears publicly only in the Hero and About frames; the 3D museum uses project imagery only.
+- An initial page entry resets scroll restoration and Lenis/ScrollTrigger to the Hero before the loader fades, without affecting later in-page navigation.
 - Project and profile images have accessible alt text, dimensions/aspect-ratio treatment, lazy loading where appropriate, and fallback states.
 - Mobile widths down to 320 px and keyboard focus/reduced-motion modes are usable.
 - Project tests pass and `npm run build` completes without introducing runtime or secret regressions.
 
 ## Digital museum implementation assessment
 
-The museum is a separate fixed Three.js environment, not a replacement scene. It consumes real project records and the published Hero image through existing portfolio state. A single museum canvas uses the existing Three.js dependency, ScrollTrigger room triggers, raycasting for project frames, instanced-style particle rendering, light transitions, and resource cleanup.
+The museum is a separate fixed Three.js environment, not a replacement scene. It consumes real project records and their project imagery, but not the centrally managed Hero image. A single museum canvas uses the existing Three.js dependency, ScrollTrigger room triggers, raycasting for project frames, instanced-style particle rendering, light transitions, and resource cleanup.
 
 New implementation risks to validate:
 

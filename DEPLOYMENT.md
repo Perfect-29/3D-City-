@@ -61,9 +61,7 @@ Build command: `npm run build`
 
 Output directory: `dist`
 
-Install command: `npm install`
-
-Rewrite every route to `/index.html` for React Router.
+Install command: `npm install`. The committed `vercel.json` rewrites client routes to the Vite entry point.
 
 ## Netlify
 
@@ -71,8 +69,4 @@ Build command: `npm run build`
 
 Publish directory: `dist`
 
-Add `_redirects` with:
-
-```text
-/* /index.html 200
-```
+The committed `public/_redirects` file is copied into `dist` and rewrites client routes to `/index.html`.

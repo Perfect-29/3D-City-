@@ -4,7 +4,7 @@ import {
   Image as ImageIcon, RotateCcw, CheckCircle2, AlertCircle,
 } from "lucide-react";
 import { supabase, isSupabaseConfigured } from "../../lib/supabase.js";
-import { uploadMedia } from "../../services/adminService.js";
+import { deleteMedia, deleteUnreferencedMedia, uploadMedia } from "../../services/adminService.js";
 import { usePortfolio } from "../../context/PortfolioContext.jsx";
 
 const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
@@ -15,6 +15,28 @@ const defaultControls = {
   position: "50% 50%",
   radius: 18,
 };
+
+async function cleanupHeroMedia(urls, keepUrl = "") {
+  const uniqueUrls = [...new Set(urls.filter((url) => url && url !== keepUrl))];
+  const results = await Promise.all(uniqueUrls.map(async (url) => {
+    try {
+      const cleanup = await deleteUnreferencedMedia("profile-media", url);
+      return cleanup.deleted ? "" : cleanup.reason;
+    } catch (error) {
+      return `Hero media cleanup failed: ${error.message}`;
+    }
+  }));
+  return results.filter(Boolean);
+}
+
+async function getRefreshWarning(refresh) {
+  try {
+    const { error } = await refresh();
+    return error ? `Portfolio refresh failed: ${error.message}` : "";
+  } catch (error) {
+    return `Portfolio refresh failed: ${error.message}`;
+  }
+}
 
 function readImageMetadata(file) {
   return new Promise((resolve, reject) => {
@@ -52,7 +74,7 @@ export default function HeroImageStudio() {
     let active = true;
     if (!isSupabaseConfigured || !supabase) {
       setLoading(false);
-      setStatus({ type: "error", message: "Configure Supabase before using the Hero Image Studio." });
+      setStatus({ type: "error", message: "Configure Supabase before managing the hero image." });
       return undefined;
     }
 
@@ -87,7 +109,7 @@ export default function HeroImageStudio() {
     }).catch((error) => {
       if (!active) return;
       setLoading(false);
-      setStatus({ type: "error", message: error.message || "The Studio could not be loaded." });
+      setStatus({ type: "error", message: error.message || "Hero image management could not be loaded." });
     });
     return () => {
       active = false;
@@ -119,7 +141,7 @@ export default function HeroImageStudio() {
       return;
     }
     if (file.size > maxBytes) {
-      setStatus({ type: "error", message: "The image must be smaller than 5 MB." });
+      setStatus({ type: "error", message: "The image must be 5 MB or smaller." });
       return;
     }
     try {
@@ -141,7 +163,7 @@ export default function HeroImageStudio() {
   };
 
   const uploadSelectedFile = async () => {
-    if (!selectedFile) return draft ? { ...draft, ...controls } : null;
+    if (!selectedFile)     return draft ? { ...draft, ...controls, fit: "cover" } : null;
     const uploaded = await uploadMedia(
       "profile-media",
       "hero",
@@ -158,6 +180,7 @@ export default function HeroImageStudio() {
       width: metadata?.width,
       height: metadata?.height,
       ...controls,
+      fit: "cover",
     };
   };
 
@@ -189,17 +212,33 @@ export default function HeroImageStudio() {
     }
     setSaving(true);
     setStatus({ type: "", message: "" });
+    let uploadedPath = "";
     try {
       const nextDraft = await uploadSelectedFile();
+      if (selectedFile) uploadedPath = nextDraft.path;
       await saveSetting({ draft: nextDraft, published });
       setDraft(nextDraft);
       setSelectedFile(null);
       clearLocalPreview();
       setLocalPreview("");
-      setStatus({ type: "success", message: "Hero image draft saved." });
-      await refresh();
+      const cleanupMessages = await cleanupHeroMedia([draft?.url], nextDraft.url);
+      const refreshWarning = await getRefreshWarning(refresh);
+      const warnings = [...cleanupMessages, refreshWarning].filter(Boolean);
+      setStatus({
+        type: "success",
+        message: `Hero image draft saved.${warnings.length ? ` ${warnings.join(" ")}` : ""}`,
+      });
     } catch (error) {
-      setStatus({ type: "error", message: error.message || "Draft save failed." });
+      let message = error.message || "Draft save failed.";
+      if (uploadedPath) {
+        try {
+          const { error: cleanupError } = await deleteMedia("profile-media", uploadedPath);
+          if (cleanupError) message += ` Cleanup of the failed upload could not complete: ${cleanupError.message}`;
+        } catch (cleanupError) {
+          message += ` Cleanup of the failed upload could not complete: ${cleanupError.message}`;
+        }
+      }
+      setStatus({ type: "error", message });
     } finally {
       setSaving(false);
     }
@@ -217,9 +256,13 @@ export default function HeroImageStudio() {
     if (!window.confirm("Publish this image to the live portfolio?")) return;
     setSaving(true);
     setStatus({ type: "", message: "" });
+    let uploadedPath = "";
+    let settingSaved = false;
     try {
       const nextPublished = await uploadSelectedFile();
+      if (selectedFile) uploadedPath = nextPublished.path;
       await saveSetting({ draft: nextPublished, published: nextPublished });
+      settingSaved = true;
       const profileResult = await supabase
         .from("profiles")
         .update({ profile_background_image: nextPublished.url })
@@ -233,21 +276,44 @@ export default function HeroImageStudio() {
       setSelectedFile(null);
       clearLocalPreview();
       setLocalPreview("");
-      setStatus({ type: "success", message: "Hero image published to the portfolio." });
-      await refresh();
+      const cleanupMessages = await cleanupHeroMedia([
+        draft?.url,
+        published?.url,
+        profile?.profile_background_image,
+      ], nextPublished.url);
+      const refreshWarning = await getRefreshWarning(refresh);
+      const warnings = [...cleanupMessages, refreshWarning].filter(Boolean);
+      setStatus({
+        type: "success",
+        message: `Hero image published to the portfolio.${warnings.length ? ` ${warnings.join(" ")}` : ""}`,
+      });
     } catch (error) {
-      setStatus({ type: "error", message: error.message || "Publishing failed." });
+      let message = error.message || "Publishing failed.";
+      if (uploadedPath && !settingSaved) {
+        try {
+          const { error: cleanupError } = await deleteMedia("profile-media", uploadedPath);
+          if (cleanupError) message += ` Cleanup of the failed upload could not complete: ${cleanupError.message}`;
+        } catch (cleanupError) {
+          message += ` Cleanup of the failed upload could not complete: ${cleanupError.message}`;
+        }
+      }
+      setStatus({ type: "error", message });
     } finally {
       setSaving(false);
     }
   };
 
-  const removeImage = () => {
+  const removeImage = async () => {
     if (!draft && !published) return;
     if (!window.confirm("Remove the Hero Image Studio draft and live image?")) return;
     setSaving(true);
     setStatus({ type: "", message: "" });
-    Promise.resolve().then(async () => {
+    try {
+      const previousUrls = [
+        draft?.url,
+        published?.url,
+        profile?.profile_background_image,
+      ];
       await saveSetting({ draft: null, published: null });
       if (profile?.id) {
         const profileResult = await supabase
@@ -256,6 +322,7 @@ export default function HeroImageStudio() {
           .eq("id", profile.id);
         if (profileResult.error) throw profileResult.error;
       }
+      const cleanupMessages = await cleanupHeroMedia(previousUrls);
       setDraft(null);
       setPublished(null);
       setSelectedFile(null);
@@ -263,11 +330,17 @@ export default function HeroImageStudio() {
       setLocalPreview("");
       setMetadata(null);
       setControls(defaultControls);
-      setStatus({ type: "success", message: "Hero image removed." });
-      await refresh();
-    }).catch((error) => {
+      const refreshWarning = await getRefreshWarning(refresh);
+      const warnings = [...cleanupMessages, refreshWarning].filter(Boolean);
+      setStatus({
+        type: "success",
+        message: `Hero image removed.${warnings.length ? ` ${warnings.join(" ")}` : ""}`,
+      });
+    } catch (error) {
       setStatus({ type: "error", message: error.message || "Remove failed." });
-    }).finally(() => setSaving(false));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const previewSource = localPreview || draft?.url || published?.url || "";
@@ -288,7 +361,7 @@ export default function HeroImageStudio() {
   return (
     <div className="admin-page hero-studio-page">
       <div className="admin-page-heading">
-        <div><span>PUBLIC HERO MEDIA</span><h1>Hero Image Studio</h1></div>
+        <div><span>PUBLIC HERO MEDIA</span><h1>Hero Image Management</h1></div>
         <div className="hero-studio-heading-actions">
           <button className="admin-secondary-button" type="button" onClick={() => setPreviewOpen(true)} disabled={!previewSource}>
             <Eye size={16} />Preview Image
@@ -297,7 +370,7 @@ export default function HeroImageStudio() {
       </div>
 
       {loading ? (
-        <div className="hero-studio-panel hero-studio-loading" role="status"><span className="admin-spinner" />Loading Studio…</div>
+        <div className="hero-studio-panel hero-studio-loading" role="status"><span className="admin-spinner" />Loading hero image…</div>
       ) : (
         <div className="hero-studio-layout">
           <section className="hero-studio-workspace">
@@ -317,7 +390,7 @@ export default function HeroImageStudio() {
                   src={previewSource}
                   alt="Selected hero preview"
                   style={{
-                    objectFit: activeControls.fit,
+                    objectFit: "cover",
                     objectPosition: activeControls.position,
                     borderRadius: `${activeControls.radius}px`,
                   }}
@@ -338,7 +411,11 @@ export default function HeroImageStudio() {
                 className="hero-studio-file-input"
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
-                onChange={(event) => void selectFile(event.target.files?.[0])}
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  void selectFile(file);
+                }}
               />
               <button className="admin-primary-button" type="button" onClick={() => fileInputRef.current?.click()}>
                 {previewSource ? <Replace size={16} /> : <FolderOpen size={16} />}
@@ -360,13 +437,6 @@ export default function HeroImageStudio() {
           <aside className="hero-studio-controls">
             <section className="hero-studio-control-panel">
               <div className="hero-studio-panel-heading"><span>IMAGE SETTINGS</span><h2>Composition</h2></div>
-              <label>
-                Fit mode
-                <select value={controls.fit} onChange={(event) => setControl("fit", event.target.value)}>
-                  <option value="cover">Cover</option>
-                  <option value="contain">Contain</option>
-                </select>
-              </label>
               <label>
                 Image position
                 <select value={controls.position} onChange={(event) => setControl("position", event.target.value)}>
@@ -432,7 +502,7 @@ export default function HeroImageStudio() {
               src={previewSource}
               alt="Expanded hero image preview"
               style={{
-                objectFit: activeControls.fit,
+                objectFit: "cover",
                 objectPosition: activeControls.position,
                 borderRadius: `${activeControls.radius}px`,
               }}

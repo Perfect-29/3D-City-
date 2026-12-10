@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { usePortfolio } from "../context/PortfolioContext.jsx";
 import GalleryRoom from "./GalleryRoom.jsx";
 
 gsap.registerPlugin(ScrollTrigger);
@@ -98,7 +97,7 @@ function makeLabelTexture(title) {
 
 export default function MuseumEnvironment() {
   const canvasRef = useRef(null);
-  const { profile, projects } = usePortfolio();
+  const { projects } = usePortfolio();
   const [currentRoom, setCurrentRoom] = useState(rooms[0]);
   const [webglAvailable, setWebglAvailable] = useState(true);
 
@@ -321,16 +320,6 @@ export default function MuseumEnvironment() {
 
     const visibleProjects = (projects?.length ? projects : []).slice(0, isMobile ? 3 : 6);
     if (!isMobile) {
-      addFrame({
-        position: [3.5, 2.5, -1.5],
-        rotation: -0.12,
-        imageUrl: profile.backgroundUrl,
-        title: "ROKITH S / HERO STUDY",
-        width: 4,
-        height: 2.8,
-        showLabel: false,
-      });
-
       visibleProjects.forEach((project, index) => {
         const side = index % 2 === 0 ? -1 : 1;
         addFrame({
@@ -541,7 +530,7 @@ export default function MuseumEnvironment() {
       });
       renderer.dispose();
     };
-  }, [profile.backgroundUrl, projects]);
+  }, [projects]);
 
   return (
     <div className={`museum-stage${webglAvailable ? "" : " is-fallback"}`}>

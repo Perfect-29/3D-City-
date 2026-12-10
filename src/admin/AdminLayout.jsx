@@ -2,24 +2,31 @@ import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, UserRound, FolderKanban, Wrench, GraduationCap, Briefcase,
-  Award, BadgeCheck, Link2, FileText, MessageSquare, Settings, LogOut, Menu, X, Image,
+  Award, BadgeCheck, Link2, FileText, MessageSquare, Settings, LogOut, Menu, X, Image, Eye,
+  BookOpen, Code2, Newspaper, Sparkles,
 } from "lucide-react";
 import { supabase } from "../lib/supabase.js";
 
 const links = [
   ["/admin/dashboard", "Dashboard", LayoutDashboard],
+  ["/admin/section-visibility", "Portfolio Section Visibility", Eye],
   ["/admin/profile", "Profile", UserRound],
-  ["/admin/hero-image-studio", "Hero Image Studio", Image],
+  ["/admin/about", "About", Sparkles],
+  ["/admin/hero-image-studio", "Hero Image Management", Image],
   ["/admin/projects", "Projects", FolderKanban],
   ["/admin/skills", "Skills", Wrench],
   ["/admin/education", "Education", GraduationCap],
   ["/admin/experience", "Experience", Briefcase],
+  ["/admin/internships", "Internships", Briefcase],
   ["/admin/achievements", "Achievements", Award],
+  ["/admin/workshops", "Workshops", BookOpen],
   ["/admin/certifications", "Certifications", BadgeCheck],
   ["/admin/social-links", "Social Links", Link2],
+  ["/admin/coding-profiles", "Coding Profiles", Code2],
+  ["/admin/publications", "Publications", Newspaper],
   ["/admin/resume", "Resume", FileText],
   ["/admin/messages", "Messages", MessageSquare],
-  ["/admin/settings", "Settings", Settings],
+  ["/admin/settings", "Website Settings", Settings],
 ];
 
 export default function AdminLayout() {

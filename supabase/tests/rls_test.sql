@@ -1,12 +1,13 @@
 begin;
 
-select extensions.plan(23);
+select extensions.plan(29);
 
 set local role postgres;
 
 select set_config('app.test_draft_slug', 'rls-test-' || gen_random_uuid()::text, true);
 select set_config('app.test_private_setting', 'rls-test-' || gen_random_uuid()::text, true);
 select set_config('app.test_admin_slug', 'rls-admin-' || gen_random_uuid()::text, true);
+select set_config('app.test_publication_title', 'RLS test publication ' || gen_random_uuid()::text, true);
 select set_config(
   'app.test_contact_email',
   'rls-test-' || gen_random_uuid()::text || '@example.test',
@@ -24,21 +25,21 @@ insert into public.website_settings(setting_key, setting_value, public_visible)
 values (current_setting('app.test_private_setting'), '"private"', false);
 
 select extensions.ok(
-  (select count(*) = 13
+  (select count(*) = 14
    from pg_class c
    join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public'
      and c.relkind = 'r'
      and c.relname in (
        'admin_users', 'profiles', 'projects', 'skills', 'education', 'experience',
-       'achievements', 'certifications', 'social_links', 'contact_messages',
+       'achievements', 'certifications', 'publications', 'social_links', 'contact_messages',
        'website_settings', 'activity_logs', 'contact_submission_limits'
      )),
   'all application tables exist'
 );
 
 select extensions.ok(
-  (select count(*) = 13
+  (select count(*) = 14
    from pg_class c
    join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public'
@@ -46,7 +47,7 @@ select extensions.ok(
      and c.relrowsecurity
      and c.relname in (
        'admin_users', 'profiles', 'projects', 'skills', 'education', 'experience',
-       'achievements', 'certifications', 'social_links', 'contact_messages',
+       'achievements', 'certifications', 'publications', 'social_links', 'contact_messages',
        'website_settings', 'activity_logs', 'contact_submission_limits'
      )),
   'RLS is enabled on every application table'
@@ -71,6 +72,17 @@ select extensions.ok(
       and policyname = 'public read published projects'
   ),
   'public project reads are policy protected'
+);
+
+select extensions.ok(
+  exists (
+    select 1 from pg_policies
+    where schemaname = 'public'
+      and tablename = 'publications'
+      and policyname = 'admin manage publications'
+      and cmd = 'ALL'
+  ),
+  'publication writes require admin authorization'
 );
 
 select extensions.ok(
@@ -123,9 +135,9 @@ select extensions.is(
      and schemaname = 'public'
      and tablename in (
        'profiles', 'projects', 'skills', 'education', 'experience',
-       'achievements', 'certifications', 'social_links', 'website_settings'
+       'achievements', 'certifications', 'publications', 'social_links', 'website_settings'
      )),
-  9,
+  10,
   'all public portfolio tables are in the realtime publication'
 );
 
@@ -144,6 +156,12 @@ select extensions.is(
 );
 
 select extensions.is(
+  (select count(*)::integer from public.publications where title = current_setting('app.test_publication_title')),
+  0,
+  'anonymous users cannot read draft publications'
+);
+
+select extensions.is(
   (select count(*)::integer from public.website_settings
    where setting_key = current_setting('app.test_private_setting')),
   0,
@@ -156,6 +174,11 @@ select extensions.ok(
 );
 
 select extensions.ok(
+  not has_table_privilege('anon', 'public.profiles', 'SELECT'),
+  'anonymous users cannot directly read profile rows'
+);
+
+select extensions.ok(
   not public.is_admin(),
   'anonymous is_admin check returns false'
 );
@@ -163,9 +186,18 @@ select extensions.ok(
 select extensions.ok(
   (public.get_public_portfolio_data() ?& array[
     'profile', 'projects', 'skills', 'education', 'experience',
-    'achievements', 'certifications', 'social_links', 'settings'
+    'achievements', 'workshops', 'certifications', 'publications',
+    'social_links', 'coding_profiles', 'settings'
   ]),
   'anonymous users can call the public portfolio RPC with its expected shape'
+);
+
+select extensions.ok(
+  not coalesce(
+    public.get_public_portfolio_data()->'profile' ? 'phone',
+    false
+  ),
+  'the public portfolio RPC does not expose a profile phone'
 );
 
 select extensions.throws_ok(
@@ -196,6 +228,14 @@ select extensions.throws_ok(
   '42501',
   null,
   'an authenticated non-admin cannot write portfolio content'
+);
+
+select extensions.throws_ok(
+  $$insert into public.publications(title, status)
+    values ('Unauthorized test publication', 'draft')$$,
+  '42501',
+  null,
+  'an authenticated non-admin cannot write publications'
 );
 
 select set_config(
@@ -230,6 +270,11 @@ select extensions.is(
 select extensions.lives_ok(
   'insert into public.projects(title, slug, status) values (''RLS test admin draft'', current_setting(''app.test_admin_slug''), ''draft'')',
   'an active admin can write portfolio content'
+);
+
+select extensions.lives_ok(
+  'insert into public.publications(title, status) values (current_setting(''app.test_publication_title''), ''draft'')',
+  'an active admin can write publications'
 );
 
 select * from extensions.finish();

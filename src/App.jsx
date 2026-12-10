@@ -2,41 +2,50 @@ import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, use
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import {
-  ArrowDown, ArrowDownRight, ArrowUpRight, Check, Github, Linkedin, Menu, Send, X,
+  ArrowDown, ArrowDownRight, ArrowUpRight, Check, Github, Linkedin, Mail, Menu, MessageCircle, Phone, Send, X,
 } from "lucide-react";
 import { usePortfolio } from "./context/PortfolioContext.jsx";
 import { submitContactMessage } from "./services/contactService.js";
+import { getSocialLinkHref, getSocialPlatformKey } from "./utils/socialLinks.js";
+import {
+  getVisiblePortfolioSections,
+  isPortfolioSectionEnabled,
+} from "./config/portfolioSections.js";
 
 const HeroScene = lazy(() => import("./HeroScene.jsx"));
 gsap.registerPlugin(ScrollTrigger);
-
-const navigation = [
-  { label: "About", id: "about" },
-  { label: "Work", id: "work" },
-  { label: "Process", id: "process" },
-  { label: "Photography", id: "photography" },
-  { label: "Skills", id: "skills" },
-  { label: "Contact", id: "contact" },
-];
 
 function isPlaceholder(value) {
   return typeof value === "string" && /^\[.*\]$/.test(value.trim());
 }
 
+function isPlaceholderProfileName(value) {
+  return /^your (?:full )?name\.?$/i.test(String(value || "").trim());
+}
+
+function getProfileDisplayName(profile) {
+  const name = String(profile?.name || "").trim();
+  return name && !isPlaceholderProfileName(name) ? name : "PORTFOLIO";
+}
+
 function NavBar() {
-  const { profile } = usePortfolio();
+  const { profile, settings } = usePortfolio();
+  const displayName = getProfileDisplayName(profile);
+  const visibleSections = getVisiblePortfolioSections(settings);
+  const firstSection = visibleSections[0];
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const [active, setActive] = useState("home");
+  const [active, setActive] = useState(firstSection?.targetId || "");
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 24);
     handleScroll();
     window.addEventListener("scroll", handleScroll, { passive: true });
 
-    const sections = ["home", ...navigation.map(({ id }) => id)]
-      .map((id) => document.getElementById(id))
+    const sections = visibleSections
+      .map(({ targetId }) => document.getElementById(targetId))
       .filter(Boolean);
+    setActive(sections[0]?.id || "");
     const observer = new IntersectionObserver((entries) => {
       const current = entries
         .filter((entry) => entry.isIntersecting)
@@ -49,24 +58,26 @@ function NavBar() {
       window.removeEventListener("scroll", handleScroll);
       observer.disconnect();
     };
-  }, []);
+  }, [visibleSections.map(({ key }) => key).join("|")]);
 
   const closeMenu = () => setMenuOpen(false);
   return (
     <header className={`portfolio-nav${scrolled ? " is-scrolled" : ""}`}>
-      <a className="portfolio-brand" href="#home" aria-label={`${profile.name}, home`} onClick={closeMenu}>
-        {profile.name}<span className="brand-period">.</span>
-      </a>
+      {firstSection
+        ? <a className="portfolio-brand" href={`#${firstSection.targetId}`} aria-label={`${displayName}, portfolio`} onClick={closeMenu}>
+          {displayName}<span className="brand-period">.</span>
+        </a>
+        : <span className="portfolio-brand">{displayName}<span className="brand-period">.</span></span>}
       <nav className={`portfolio-nav-links${menuOpen ? " is-open" : ""}`} aria-label="Main navigation">
-        {navigation.map(({ label, id }) => (
-          <a key={id} href={`#${id}`} className={active === id ? "is-active" : ""} onClick={closeMenu}>
-            {label}
+        {visibleSections.map(({ key, label, targetId }) => (
+          <a key={key} href={`#${targetId}`} className={active === targetId ? "is-active" : ""} onClick={closeMenu}>
+            {label === "Home / Hero" ? "Home" : label}
           </a>
         ))}
-        <a className="portfolio-nav-contact" href="#contact" onClick={closeMenu}>Get in touch <ArrowUpRight size={14} /></a>
+        {isPortfolioSectionEnabled(settings, "contact") && <a className="portfolio-nav-contact venom-button" href="#contact" onClick={closeMenu}>Get in touch <ArrowUpRight size={14} /></a>}
       </nav>
       <div className="portfolio-availability"><span /> Available for opportunities</div>
-      <button
+      {visibleSections.length > 0 && <button
         className="portfolio-menu-toggle"
         type="button"
         aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
@@ -74,25 +85,34 @@ function NavBar() {
         onClick={() => setMenuOpen((open) => !open)}
       >
         {menuOpen ? <X size={19} /> : <Menu size={19} />}
-      </button>
+      </button>}
     </header>
   );
 }
 
-function HeroBackground({ url, fit = "cover", position = "50% 50%", radius = 0, onReady }) {
+function ProfileImagePlaceholder({ className }) {
+  return (
+    <div className={`profile-image-placeholder ${className}`} aria-hidden="true">
+      <span>YOUR PHOTO</span>
+    </div>
+  );
+}
+
+function HeroArtwork({ url, position = "50% 50%", isLoading, onReady }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     setFailed(false);
-    if (!url) onReady?.();
-  }, [onReady, url]);
-  if (!url || failed) return null;
+    if (!url && !isLoading) onReady?.();
+  }, [isLoading, onReady, url]);
+  if (!url || failed) {
+    return <ProfileImagePlaceholder className="portfolio-hero-artwork-empty" />;
+  }
   return (
     <img
-      className="portfolio-hero-background"
+      className="portfolio-hero-artwork-image"
       src={url}
-      alt=""
-      aria-hidden="true"
-      style={{ objectFit: fit, objectPosition: position, borderRadius: `${radius}px` }}
+      alt="Centrally managed portfolio hero image"
+      style={{ objectFit: "cover", objectPosition: position }}
       fetchPriority="high"
       decoding="async"
       onLoad={onReady}
@@ -130,44 +150,41 @@ class HeroSceneErrorBoundary extends Component {
   }
 }
 
-function Hero({ onBackgroundReady }) {
-  const { profile } = usePortfolio();
+function Hero({ onBackgroundReady, sectionCount, nextSection }) {
+  const { profile, loading, settings } = usePortfolio();
+  const displayName = getProfileDisplayName(profile);
+  const headline = String(profile.headline || "").trim();
+  const heroTitle = headline && !isPlaceholderProfileName(headline) ? headline : profile.role || displayName;
   return (
     <section className="portfolio-hero" id="home">
-      <HeroBackground
-        url={profile.backgroundUrl}
-        fit={profile.backgroundFit}
-        position={profile.backgroundPosition}
-        radius={profile.backgroundRadius}
-        onReady={onBackgroundReady}
-      />
       <div className="portfolio-hero-inner">
         <div className="portfolio-hero-copy">
-          <p className="portfolio-kicker hero-reveal"><span className="kicker-rule" /> Independent developer <span className="kicker-divider">/</span> {profile.location}</p>
-          <h1 className="hero-reveal">
-            Building digital<br />
-            experiences with<br />
-            <em>code, intelligence,</em><br />
-            and intent.
+          <p className="portfolio-kicker"><span className="kicker-rule" /> {profile.role || "PORTFOLIO"} <span className="kicker-divider">/</span> {profile.location}</p>
+          <h1>
+            {heroTitle}
           </h1>
-          <p className="portfolio-hero-description hero-reveal">
-            Full Stack Developer and Artificial Intelligence &amp; Data Science student creating modern web applications and intelligent digital solutions.
+          <p className="portfolio-hero-description">
+            {profile.shortIntroduction || profile.subtitle}
           </p>
-          <div className="portfolio-hero-actions hero-reveal">
-            <a className="portfolio-button portfolio-button-light" href="#work">View selected work <ArrowDownRight size={16} /></a>
-            <a className="portfolio-text-link" href="#contact">Let’s connect <ArrowUpRight size={15} /></a>
+          <div className="portfolio-hero-actions">
+            {nextSection && <a className="portfolio-button portfolio-button-light venom-button" href={`#${nextSection.targetId}`}>Explore portfolio <ArrowDownRight size={16} /></a>}
+            {isPortfolioSectionEnabled(settings, "contact") && <a className="portfolio-text-link" href="#contact">Let’s connect <ArrowUpRight size={15} /></a>}
           </div>
         </div>
-        <div
-          className="portfolio-hero-visual"
-          role="img"
-          aria-label="A cinematic, animated futuristic smart city skyline at night."
-        >
+        <div className="portfolio-hero-visual">
+          <div className="portfolio-hero-artwork-frame">
+            <HeroArtwork
+              url={profile.backgroundUrl}
+              position={profile.backgroundPosition}
+              isLoading={loading}
+              onReady={onBackgroundReady}
+            />
+          </div>
           <div className="hero-visual-index"><span>FIG. 01</span><span>CITY / 001</span></div>
           <div className="hero-visual-caption"><span>FUTURE CITY / INDIA</span><span>EST. {new Date().getFullYear()}</span></div>
         </div>
-        <a className="portfolio-scroll-cue" href="#work"><span className="scroll-cue-line" /> Scroll to explore <ArrowDown size={13} /></a>
-        <span className="portfolio-hero-count">01 <i>/</i> 06</span>
+        {nextSection && <a className="portfolio-scroll-cue" href={`#${nextSection.targetId}`}><span className="scroll-cue-line" /> Scroll to explore <ArrowDown size={13} /></a>}
+        <span className="portfolio-hero-count">01 <i>/</i> {String(sectionCount).padStart(2, "0")}</span>
       </div>
     </section>
   );
@@ -185,50 +202,47 @@ function SectionHeading({ index, eyebrow, title, note }) {
   );
 }
 
-function About() {
-  const { profile } = usePortfolio();
-  const introduction = !isPlaceholder(profile.about) && profile.about
-    ? profile.about
-    : "I’m drawn to the space where thoughtful engineering meets useful ideas. My focus moves between full stack development, artificial intelligence, and data-led products—always with a curiosity for how things can work better.";
-  const [portraitFailed, setPortraitFailed] = useState(false);
+function About({ index = "02" }) {
+  const { profile, specialties, loading, error } = usePortfolio();
+  const displayName = getProfileDisplayName(profile);
+  const introduction = [profile.about, profile.shortIntroduction, profile.careerObjective]
+    .find((value) => value && !isPlaceholder(value)) || "";
+  const [heroImageFailed, setHeroImageFailed] = useState(false);
+  const hasProfileImage = Boolean(profile.backgroundUrl && !heroImageFailed);
 
-  useEffect(() => setPortraitFailed(false), [profile.photoUrl]);
+  useEffect(() => setHeroImageFailed(false), [profile.backgroundUrl]);
 
   return (
     <section className="portfolio-section portfolio-about" id="about">
       <div className="portfolio-container">
         <SectionHeading
-          index="02"
+          index={index}
           eyebrow="A LITTLE ABOUT ME"
           title={<>A thoughtful approach<br /><em>to building.</em></>}
-          note="Full stack development, artificial intelligence, and data-driven products."
+          note={profile.careerObjective}
         />
         <div className="about-editorial">
           <div className="about-lead reveal">
             <span className="about-quote-mark">“</span>
-            <p>{introduction}</p>
-            <span className="about-signoff">ROKITH S <i>—</i> DEVELOPER &amp; STUDENT</span>
+            <p>{introduction || (error ? "About information could not be loaded." : loading ? "Loading About information…" : "About information will appear here when published.")}</p>
+            <span className="about-signoff">{displayName} <i>—</i> {profile.role}</span>
           </div>
           <div className="about-profile-column">
             <div className="about-portrait-frame">
-              {profile.photoUrl && !portraitFailed
-                ? <img src={profile.photoUrl} alt={`${profile.name} portrait`} loading="lazy" decoding="async" width="800" height="1024" onError={() => setPortraitFailed(true)} />
-                : <div className="about-portrait-placeholder" aria-hidden="true"><span>{profile.initials || "RS"}</span><small>PERSONAL ARCHIVE</small></div>}
-              <span className="about-portrait-index">PLATE / 01</span>
+              {hasProfileImage
+                ? <img src={profile.backgroundUrl} alt={`${displayName} portfolio hero image`} loading="lazy" decoding="async" width="800" height="1024" style={{ objectFit: "cover", objectPosition: "50% 38%" }} onError={() => setHeroImageFailed(true)} />
+                : <ProfileImagePlaceholder className="about-portrait-placeholder" />}
+              {hasProfileImage && <span className="about-portrait-index">PLATE / 01</span>}
             </div>
             <div className="about-focus">
-              {[
-                ["01", "Full Stack Development", "From considered interfaces to the systems behind them."],
-                ["02", "Artificial Intelligence", "Exploring intelligent tools with a practical point of view."],
-                ["03", "Data Science", "Finding signal, shaping insight, and making information useful."],
-                ["04", "Creative Problem Solving", "Curiosity first; clarity and craft in every iteration."],
-              ].map(([number, title, description]) => (
-                <article className="about-focus-row reveal" key={number}>
-                  <span className="focus-number">{number}</span>
-                  <div><h3>{title}</h3><p>{description}</p></div>
+              {specialties.map((title, index) => (
+                <article className="about-focus-row reveal" key={`${title}-${index}`}>
+                  <span className="focus-number">{String(index + 1).padStart(2, "0")}</span>
+                  <div><h3>{title}</h3></div>
                   <ArrowUpRight size={15} aria-hidden="true" />
                 </article>
               ))}
+              {specialties.length === 0 && <p className="learning-empty">Professional specialties will appear here when published.</p>}
             </div>
           </div>
         </div>
@@ -358,7 +372,7 @@ function ProjectDialog({ project, onClose }) {
   );
 }
 
-function Work() {
+function Work({ index = "03" }) {
   const { projects, loading, error } = usePortfolio();
   const [selectedProject, setSelectedProject] = useState(null);
   const featured = useMemo(() => (projects || []).slice(0, 4), [projects]);
@@ -367,7 +381,7 @@ function Work() {
     <section className="portfolio-section portfolio-work" id="work">
       <div className="portfolio-container">
         <SectionHeading
-          index="03"
+          index={index}
           eyebrow="SELECTED WORK"
           title={<>Ideas, made<br /><em>tangible.</em></>}
           note="Published projects and their supporting details appear here."
@@ -389,7 +403,7 @@ function Work() {
                     {(project.solution || project.problem || project.brief) && <p>{project.solution || project.problem || project.brief}</p>}
                     <div className="project-card-bottom">
                       <div className="project-tags">{project.tags?.slice(0, 3).map((tag) => <span key={tag}>{tag}</span>)}</div>
-                      <span className="project-view-label">View project</span>
+                      <span className="project-view-label venom-button">View project</span>
                     </div>
                   </div>
                 </button>
@@ -413,44 +427,41 @@ function Work() {
   );
 }
 
-function DesignProcess() {
-  const stages = [
-    ["01", "Understand", "Clarify the brief, audience, constraints, and intended outcome."],
-    ["02", "Research", "Explore context and identify the needs that should guide the work."],
-    ["03", "Structure", "Map the experience and test its shape with wireframes."],
-    ["04", "Design & iterate", "Develop a visual direction, build it, then refine what does not work."],
-    ["05", "Deliver", "Validate the details, accessibility, and responsive behavior before release."],
-  ];
+function DesignProcess({ index }) {
+  const { settings, loading, error } = usePortfolio();
+  const processSetting = settings?.design_process;
+  const stages = (Array.isArray(processSetting)
+    ? processSetting
+    : Array.isArray(processSetting?.steps) ? processSetting.steps : [])
+    .filter((stage) => stage && typeof stage.title === "string" && typeof stage.description === "string");
 
   return (
     <section className="portfolio-section portfolio-process" id="process">
       <div className="portfolio-container">
         <SectionHeading
-          index="03 / 01"
+          index={index}
           eyebrow="DESIGN PROCESS"
           title={<>Thoughtful work,<br /><em>step by step.</em></>}
-          note="A flexible practice for turning a clear brief into a considered digital experience."
+          note={processSetting?.summary || ""}
         />
-        <ol className="process-steps">
-          {stages.map(([number, title, description]) => (
-            <li className="process-step reveal" key={number}>
-              <span className="process-step-number">{number}</span>
-              <h3>{title}</h3>
-              <p>{description}</p>
+        {stages.length ? <ol className="process-steps">
+          {stages.map((stage, index) => (
+            <li className="process-step reveal" key={`${stage.title}-${index}`}>
+              <span className="process-step-number">{String(index + 1).padStart(2, "0")}</span>
+              <h3>{stage.title}</h3>
+              <p>{stage.description}</p>
             </li>
           ))}
-        </ol>
+        </ol> : <p className="learning-empty" role="status">{error ? "Process steps could not be loaded." : loading ? "Loading process steps…" : "Process steps will appear here when published."}</p>}
       </div>
     </section>
   );
 }
 
-function PhotographyGallery() {
-  const { profile, projects } = usePortfolio();
+function PhotographyGallery({ index }) {
+  const { profile, projects, loading, error } = usePortfolio();
   const images = useMemo(() => {
     const entries = [];
-    if (profile.photoUrl) entries.push({ src: profile.photoUrl, alt: `${profile.name} portrait`, caption: "Portrait" });
-    if (profile.backgroundUrl) entries.push({ src: profile.backgroundUrl, alt: "Published hero image", caption: "Hero image" });
     (projects || []).forEach((project) => {
       const urls = [...new Set([project.imageUrl, ...(project.screenshotUrls || [])].filter(Boolean))];
       urls.forEach((src, index) => entries.push({
@@ -460,16 +471,16 @@ function PhotographyGallery() {
       }));
     });
     return [...new Map(entries.map((entry) => [entry.src, entry])).values()];
-  }, [profile.backgroundUrl, profile.name, profile.photoUrl, projects]);
+  }, [projects]);
 
   return (
     <section className="portfolio-section portfolio-photography" id="photography">
       <div className="portfolio-container">
         <SectionHeading
-          index="03 / 02"
+          index={index}
           eyebrow="PHOTOGRAPHY & IMAGE ARCHIVE"
           title={<>A visual record<br /><em>of the work.</em></>}
-          note="Only published profile and project imagery is shown here."
+          note="Published project imagery and supporting screenshots are shown here."
         />
         {images.length
           ? <div className="photography-grid">
@@ -480,14 +491,14 @@ function PhotographyGallery() {
               </figure>
             ))}
           </div>
-          : <p className="photography-empty" role="status">Published images will appear here when available.</p>}
+          : <p className="photography-empty" role="status">{error ? "Published images could not be loaded." : loading ? "Loading published images…" : "Published images will appear here when available."}</p>}
       </div>
     </section>
   );
 }
 
-function Skills() {
-  const { skills } = usePortfolio();
+function Skills({ index = "04" }) {
+  const { skills, loading, error } = usePortfolio();
   const liveSkills = skills?.filter((skill) => skill.name && !isPlaceholder(skill.name));
   const groups = liveSkills?.length
     ? Object.entries(liveSkills.reduce((current, skill) => {
@@ -501,7 +512,7 @@ function Skills() {
     <section className="portfolio-section portfolio-skills" id="skills">
       <div className="portfolio-container">
         <SectionHeading
-          index="04"
+          index={index}
           eyebrow="TOOLS & PRACTICE"
           title={<>A toolkit in<br /><em>progress.</em></>}
           note="A foundation for building across the stack, with room to keep learning."
@@ -516,90 +527,162 @@ function Skills() {
               </article>
             ))}
           </div>
-          : <p className="skill-empty-state">Skills will appear here when published.</p>}
+          : <p className="skill-empty-state" role="status">{error ? "Skills could not be loaded." : loading ? "Loading published skills…" : "Skills will appear here when published."}</p>}
       </div>
     </section>
   );
 }
 
-function Learning() {
-  const { profile, education, experience, certifications } = usePortfolio();
-  const educationEntries = (education || [])
-    .filter((item) => item.degree && !isPlaceholder(item.degree))
-    .map((item) => ({
-      date: [item.start_year, item.end_year].filter(Boolean).join(" — ") || "EDUCATION",
-      title: item.degree,
-      place: [item.institution, item.university].filter((value) => value && !isPlaceholder(value)).join(" · ") || "Education",
-      description: [item.department, item.description].filter((value) => value && !isPlaceholder(value)).join(" · "),
-    }));
-  if (!educationEntries.length && profile.academicRole && !isPlaceholder(profile.academicRole)) {
-    educationEntries.push({
-      date: isPlaceholder(profile.academicYear) ? "PRESENT" : profile.academicYear || "EDUCATION",
-      title: profile.academicRole,
-      place: isPlaceholder(profile.college) ? "Undergraduate studies" : profile.college || "Education",
-      description: "",
-    });
-  }
-  const entries = [
-    ...educationEntries,
-    ...(experience || [])
-      .filter((item) => item.role && !isPlaceholder(item.role) && item.description && !isPlaceholder(item.description))
-      .map((item) => ({
-        date: item.period || "EXPERIENCE",
-        title: item.role,
-        place: item.organization,
-        description: item.description,
-      })),
-    ...(certifications || [])
-      .filter((item) => item.name && !isPlaceholder(item.name))
-      .map((item) => ({
-        date: item.issue_date ? item.issue_date.slice(0, 4) : "CREDENTIAL",
-        title: item.name,
-        place: item.issuer && !isPlaceholder(item.issuer) ? item.issuer : "Certification",
-        description: item.credential_id && !isPlaceholder(item.credential_id) ? `Credential ID: ${item.credential_id}` : "",
-        credentialUrl: item.credential_url || item.certificate_url || "",
-      })),
-  ];
-
+function PortfolioRecordsSection({ id, index, eyebrow, title, note, entries, loading, error, emptyMessage }) {
   return (
-    <section className="portfolio-section portfolio-learning" id="learning">
+    <section className="portfolio-section portfolio-learning" id={id}>
       <div className="portfolio-container">
-        <SectionHeading
-          index="05"
-          eyebrow="EDUCATION & EXPERIENCE"
-          title={<>Built on a habit<br /><em>of learning.</em></>}
-          note="An ongoing practice of asking better questions, learning by doing, and refining the work."
-        />
+        <SectionHeading index={index} eyebrow={eyebrow} title={title} note={note} />
         <div className="learning-timeline">
-          {entries.map((entry, index) => (
-            <article className="learning-entry reveal" key={`${entry.title}-${index}`}>
-              <span className="learning-date">{entry.date || "LEARNING"}</span>
+          {entries.map((entry, itemIndex) => (
+            <article className="learning-entry reveal" key={`${entry.title}-${itemIndex}`}>
+              <span className="learning-date">{entry.date || eyebrow}</span>
               <span className="learning-marker" aria-hidden="true" />
               <div>
                 <h3>{entry.title}</h3>
                 {entry.place && <p className="learning-place">{entry.place}</p>}
                 {entry.description && <p className="learning-description">{entry.description}</p>}
-                {entry.credentialUrl && <a className="learning-credential" href={entry.credentialUrl} target="_blank" rel="noreferrer">View credential <ArrowUpRight size={13} /></a>}
+                {entry.credentialUrl && <a className="learning-credential" href={entry.credentialUrl} target="_blank" rel="noreferrer">{entry.credentialLabel || "View details"} <ArrowUpRight size={13} /></a>}
               </div>
             </article>
           ))}
-            {entries.length === 0 && <p className="learning-empty" role="status">Education, experience, and certifications will appear here when published.</p>}
+          {entries.length === 0 && <p className="learning-empty" role="status">{error ? `${eyebrow} records could not be loaded.` : loading ? `Loading ${eyebrow.toLowerCase()}…` : emptyMessage}</p>}
         </div>
       </div>
     </section>
   );
 }
 
-function Contact() {
-  const { profile, socialLinks } = usePortfolio();
+function EducationSection({ index }) {
+  const { education, loading, error } = usePortfolio();
+  const entries = (education || []).filter((item) => item.degree && !isPlaceholder(item.degree)).map((item) => ({
+    date: [item.start_year, item.end_year].filter(Boolean).join(" — ") || "EDUCATION",
+    title: item.degree,
+    place: [item.institution, item.university, item.department].filter((value) => value && !isPlaceholder(value)).join(" · "),
+    description: [item.cgpa && `CGPA ${item.cgpa}`, item.description].filter(Boolean).join(" · "),
+  }));
+  return <PortfolioRecordsSection id="education" index={index} eyebrow="EDUCATION" title={<>Learning with<br /><em>purpose.</em></>} note="Academic foundations and relevant study." entries={entries} loading={loading} error={error} emptyMessage="Education records will appear here when published." />;
+}
+
+function InternshipsSection({ index }) {
+  const { experience, loading, error } = usePortfolio();
+  const entries = (experience || []).filter((item) => item.role && item.employmentType.toLowerCase().includes("intern")).map((item) => ({
+    date: item.period || "INTERNSHIP",
+    title: item.role,
+    place: item.organization,
+    description: item.description,
+  }));
+  return <PortfolioRecordsSection id="internships" index={index} eyebrow="INTERNSHIPS" title={<>Learning through<br /><em>experience.</em></>} note="Published internship roles and their learning outcomes." entries={entries} loading={loading} error={error} emptyMessage="Internships will appear here when published." />;
+}
+
+function CertificationsSection({ index }) {
+  const { certifications, loading, error } = usePortfolio();
+  const entries = (certifications || []).filter((item) => item.name && !isPlaceholder(item.name)).map((item) => ({
+    date: item.issue_date?.slice(0, 10) || "CREDENTIAL",
+    title: item.name,
+    place: item.issuer || "",
+    description: item.credential_id ? `Credential ID: ${item.credential_id}` : "",
+    credentialUrl: item.credential_url || item.certificate_url || "",
+    credentialLabel: "View credential",
+  }));
+  return <PortfolioRecordsSection id="certifications" index={index} eyebrow="CERTIFICATIONS" title={<>Knowledge, put<br /><em>into practice.</em></>} note="Verified credentials and completed learning." entries={entries} loading={loading} error={error} emptyMessage="Certifications will appear here when published." />;
+}
+
+function AchievementsSection({ index }) {
+  const { achievements, publications, loading, error } = usePortfolio();
+  const entries = [
+    ...(achievements || []).filter((item) => item.label && !isPlaceholder(item.label)).map((item) => ({
+      date: item.date || "ACHIEVEMENT", title: item.label, place: item.organization,
+      description: item.detail || "", credentialUrl: item.imageUrl || "", credentialLabel: "View achievement",
+    })),
+    ...(publications || []).filter((item) => item.title && !isPlaceholder(item.title)).map((item) => ({
+      date: item.publication_date?.slice(0, 10) || "PUBLICATION",
+      title: item.title,
+      place: [item.authors, item.publisher].filter(Boolean).join(" · "),
+      description: item.description || item.doi || "",
+      credentialUrl: item.url || "",
+      credentialLabel: "Read publication",
+    })),
+  ];
+  return <PortfolioRecordsSection id="achievements" index={index} eyebrow="ACHIEVEMENTS & PUBLICATIONS" title={<>Progress worth<br /><em>sharing.</em></>} note="Published milestones, awards, and research." entries={entries} loading={loading} error={error} emptyMessage="Achievements and publications will appear here when published." />;
+}
+
+function WorkshopsSection({ index }) {
+  const { workshops, loading, error } = usePortfolio();
+  const entries = (workshops || []).filter((item) => item.title && !isPlaceholder(item.title)).map((item) => ({
+    date: item.date || "WORKSHOP / EVENT",
+    title: item.title,
+    place: item.organization,
+    description: item.description,
+    credentialUrl: item.imageUrl || "",
+    credentialLabel: "View event details",
+  }));
+  return <PortfolioRecordsSection id="workshops" index={index} eyebrow="WORKSHOPS & EVENTS" title={<>Learning beyond<br /><em>the classroom.</em></>} note="Workshops and events that broadened the practice." entries={entries} loading={loading} error={error} emptyMessage="Workshops and events will appear here when published." />;
+}
+
+function CodingProfilesSection({ index }) {
+  const { codingProfiles, loading, error } = usePortfolio();
+  const entries = (codingProfiles || []).filter((item) => item.platform && item.url).map((item) => ({
+    date: "CODING PROFILE",
+    title: item.platform,
+    place: item.username || "",
+    description: item.statistics || "",
+    credentialUrl: item.url,
+    credentialLabel: "Open profile",
+  }));
+  return <PortfolioRecordsSection id="coding-profiles" index={index} eyebrow="CODING PROFILES" title={<>Practice in the<br /><em>open.</em></>} note="Find me across coding and developer platforms." entries={entries} loading={loading} error={error} emptyMessage="Coding profiles will appear here when published." />;
+}
+
+function LeadershipSection({ index }) {
+  const { experience, loading, error } = usePortfolio();
+  const entries = (experience || []).filter((item) => /leadership|club|volunteer|activity/i.test(item.employmentType) && item.role).map((item) => ({
+    date: item.period || "ACTIVITY",
+    title: item.role,
+    place: item.organization,
+    description: item.description,
+  }));
+  return <PortfolioRecordsSection id="leadership" index={index} eyebrow="LEADERSHIP & ACTIVITIES" title={<>Showing up,<br /><em>contributing.</em></>} note="Leadership and community contributions." entries={entries} loading={loading} error={error} emptyMessage="Leadership and activities will appear here when published." />;
+}
+
+function ResumeSection({ index }) {
+  const { profile } = usePortfolio();
+  return (
+    <section className="portfolio-section portfolio-resume" id="resume">
+      <div className="portfolio-container">
+        <SectionHeading index={index} eyebrow="RESUME" title={<>The work, in<br /><em>one place.</em></>} note="A concise overview of my education, skills, and experience." />
+        {profile.resumeUrl
+          ? <a className="portfolio-button portfolio-button-light venom-button resume-download" href={profile.resumeUrl} target="_blank" rel="noreferrer">{profile.resumeFileName || "Download resume"} <ArrowUpRight size={16} /></a>
+          : <p className="learning-empty" role="status">A resume will be available here when published.</p>}
+      </div>
+    </section>
+  );
+}
+
+function Contact({ index = "06" }) {
+  const { profile, socialLinks, codingProfiles } = usePortfolio();
   const [status, setStatus] = useState({ type: "", message: "" });
   const [sending, setSending] = useState(false);
   const email = profile.email && !isPlaceholder(profile.email) ? profile.email : "";
-  const socials = [
-    { label: "GitHub", href: profile.github || socialLinks?.github, icon: Github },
-    { label: "LinkedIn", href: profile.linkedin || socialLinks?.linkedin, icon: Linkedin },
-    { label: "Instagram", href: profile.instagram || socialLinks?.instagram },
-  ];
+  const socials = [...(socialLinks || []), ...(codingProfiles || [])]
+    .filter((item) => item.platform && item.url && item.visible !== false)
+    .map((item) => ({
+      label: item.platform,
+      key: getSocialPlatformKey(item.platform),
+      href: getSocialLinkHref(item.platform, item.url),
+    }))
+    .filter((item) => item.href && !isPlaceholder(item.href));
+  const socialIcons = {
+    whatsapp: MessageCircle,
+    email: Mail,
+    linkedin: Linkedin,
+    github: Github,
+    phone: Phone,
+  };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -640,7 +723,7 @@ function Contact() {
     <section className="portfolio-section portfolio-contact" id="contact">
       <div className="portfolio-container">
         <SectionHeading
-          index="06"
+          index={index}
           eyebrow="START A CONVERSATION"
           title={<>Have an idea<br /><em>worth building?</em></>}
           note="A considered hello can be the beginning of something good."
@@ -652,12 +735,25 @@ function Contact() {
               ? <a className="contact-email" href={`mailto:${email}`}>{email}<ArrowUpRight size={16} /></a>
               : <span className="contact-email-unavailable">Add an email address in your portfolio profile.</span>}
             <div className="contact-socials">
-              {socials.map(({ label, href }) => (
-                href && !isPlaceholder(href)
-                  ? <a key={label} href={href} target="_blank" rel="noreferrer">{label}<ArrowUpRight size={13} /></a>
-                  : <span className="contact-social-unconfigured" key={label} title="Add a social profile URL in your portfolio settings">{label}</span>
-              ))}
+              {socials.map(({ label, key, href }) => {
+                const Icon = socialIcons[key] || ArrowUpRight;
+                const opensInNewTab = !href.startsWith("mailto:") && !href.startsWith("tel:");
+                return (
+                  <a
+                    className={`contact-social-link social-${key}`}
+                    key={`${label}-${href}`}
+                    href={href}
+                    aria-label={key === "whatsapp" ? "Open WhatsApp chat" : `Open ${label}`}
+                    target={opensInNewTab ? "_blank" : undefined}
+                    rel={opensInNewTab ? "noopener noreferrer" : undefined}
+                  >
+                    <Icon size={20} aria-hidden="true" />
+                    <span>{label}</span>
+                  </a>
+                );
+              })}
             </div>
+            {profile.resumeUrl && <a className="contact-email" href={profile.resumeUrl} target="_blank" rel="noreferrer">{profile.resumeFileName || "View resume"}<ArrowUpRight size={16} /></a>}
           </div>
           <form className="portfolio-contact-form reveal" onSubmit={handleSubmit}>
             <div className="contact-form-row">
@@ -666,7 +762,7 @@ function Contact() {
             </div>
             <label>Your message<textarea name="message" rows="4" placeholder="Tell me a little about it..." maxLength={5000} required /></label>
             <div className="contact-submit-row">
-              <button className="portfolio-button portfolio-button-light" type="submit" disabled={sending}>
+              <button className="portfolio-button portfolio-button-light venom-button" type="submit" disabled={sending}>
                 {sending ? "Sending…" : "Send message"} <Send size={14} />
               </button>
               <span>Usually replies within a few days.</span>
@@ -680,7 +776,9 @@ function Contact() {
 }
 
 function Footer() {
-  const { profile } = usePortfolio();
+  const { profile, settings } = usePortfolio();
+  const displayName = getProfileDisplayName(profile);
+  const firstSection = getVisiblePortfolioSections(settings)[0];
   const [time, setTime] = useState("");
 
   useEffect(() => {
@@ -697,19 +795,40 @@ function Footer() {
   return (
     <footer className="portfolio-footer">
       <div className="portfolio-container portfolio-footer-inner">
-        <a className="portfolio-brand" href="#home">{profile.name}<span className="brand-period">.</span></a>
-        <span>© {new Date().getFullYear()} {profile.name}. Made with intention.</span>
+        {firstSection
+          ? <a className="portfolio-brand" href={`#${firstSection.targetId}`}>{displayName}<span className="brand-period">.</span></a>
+          : <span className="portfolio-brand">{displayName}<span className="brand-period">.</span></span>}
+        <span>© {new Date().getFullYear()} {displayName}. Made with intention.</span>
         <span className="footer-local-time">LOCAL TIME <i>{time || "--:--"}</i></span>
-        <a className="footer-back-top" href="#home">Back to top <ArrowUpRight size={14} /></a>
+        {firstSection && <a className="footer-back-top" href={`#${firstSection.targetId}`}>Back to top <ArrowUpRight size={14} /></a>}
       </div>
     </footer>
   );
 }
 
 export default function App() {
-  const { loading, error } = usePortfolio();
+  const { profile, loading, error, settings } = usePortfolio();
+  const loaderBrandText = getProfileDisplayName(profile).replace(/\.$/, "").trim() || "PORTFOLIO";
+  const hasConfiguredProfileName = loaderBrandText !== "PORTFOLIO";
+  const visibleSections = getVisiblePortfolioSections(settings);
+  const sectionNumber = (key) => String(visibleSections.findIndex((section) => section.key === key) + 1).padStart(2, "0");
+  const nextAfterHome = visibleSections[0]?.key === "home" ? visibleSections[1] : undefined;
   const shellRef = useRef(null);
   const loaderRef = useRef(null);
+  useEffect(() => {
+    const name = getProfileDisplayName(profile);
+    const headline = String(profile?.headline || "").trim();
+    const title = name === "PORTFOLIO" ? "Portfolio" : [name, headline].filter(Boolean).join(" — ");
+    const description = String(profile?.short_introduction || "").trim()
+      || "A portfolio showcasing projects, skills, and experience.";
+
+    document.title = title;
+    document.querySelector('meta[name="description"]')?.setAttribute("content", description);
+    document.querySelector('meta[property="og:title"]')?.setAttribute("content", title);
+    document.querySelector('meta[property="og:description"]')?.setAttribute("content", description);
+    document.querySelector('meta[name="twitter:title"]')?.setAttribute("content", title);
+    document.querySelector('meta[name="twitter:description"]')?.setAttribute("content", description);
+  }, [profile]);
   const [applicationReady, setApplicationReady] = useState(false);
   const [fontsReady, setFontsReady] = useState(false);
   const [backgroundReady, setBackgroundReady] = useState(false);
@@ -737,6 +856,7 @@ export default function App() {
   }), [markCityStages]);
   const startupReady = applicationReady
     && fontsReady
+    && !loading
     && backgroundReady
     && cityStages.renderer
     && cityStages.scene
@@ -748,25 +868,30 @@ export default function App() {
     : [
       [applicationReady, 8],
       [fontsReady, 12],
+      [!loading, 10],
       [backgroundReady, 12],
       [cityStages.renderer, 14],
-      [cityStages.scene, 28],
+      [cityStages.scene, 22],
       [cityStages.frame, 16],
-      [cityStages.animation, 10],
+      [cityStages.animation, 6],
     ].reduce((progress, [ready, weight]) => progress + (ready ? weight : 0), 0);
   const loaderStatus = loaderPhase === "ready" || loaderPhase === "done"
-    ? "WELCOME TO ROKITH S PORTFOLIO"
+    ? hasConfiguredProfileName
+      ? `WELCOME TO ${loaderBrandText} PORTFOLIO`
+      : "WELCOME TO THE PORTFOLIO"
     : !applicationReady
       ? "INITIALIZING EXPERIENCE"
-      : !fontsReady || !backgroundReady
-        ? "LOADING ASSETS"
-        : !cityStages.renderer
-          ? "INITIALIZING 3D ENVIRONMENT"
-          : !cityStages.scene
-            ? "BUILDING SMART CITY"
-            : !cityStages.frame
-              ? "RENDERING SMART CITY"
-              : "PREPARING EXPERIENCE";
+      : loading
+        ? "LOADING PORTFOLIO CONTENT"
+        : !fontsReady || !backgroundReady
+          ? "LOADING ASSETS"
+          : !cityStages.renderer
+            ? "INITIALIZING 3D ENVIRONMENT"
+            : !cityStages.scene
+              ? "BUILDING SMART CITY"
+              : !cityStages.frame
+                ? "RENDERING SMART CITY"
+                : "PREPARING EXPERIENCE";
 
   useEffect(() => {
     let frameHandle;
@@ -865,6 +990,10 @@ export default function App() {
   }, [backgroundReady]);
 
   useEffect(() => {
+    if (!isPortfolioSectionEnabled(settings, "home")) setBackgroundReady(true);
+  }, [settings]);
+
+  useEffect(() => {
     if (!cityRequested || startupReady) return undefined;
     const timeout = window.setTimeout(() => {
       console.warn("Smart City initialization timed out; continuing with the CSS fallback.");
@@ -874,7 +1003,14 @@ export default function App() {
   }, [cityRequested, startupReady, markCityFallback]);
 
   useEffect(() => {
-    if (startupReady && loaderPhase === "loading") setLoaderPhase("ready");
+    if (!startupReady || loaderPhase !== "loading") return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      document.dispatchEvent(new Event("portfolio:initialize-hero"));
+      ScrollTrigger.refresh();
+      ScrollTrigger.update();
+      setLoaderPhase("ready");
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [startupReady, loaderPhase]);
 
   useEffect(() => {
@@ -898,18 +1034,11 @@ export default function App() {
       duration: reducedMotion ? 0.01 : 0.56,
       ease: "power2.out",
     }, reducedMotion ? 0 : 0.32);
-    timeline.to(revealTargets, {
-      autoAlpha: 1,
-      duration: reducedMotion ? 0.01 : 0.65,
-      stagger: reducedMotion ? 0 : 0.035,
-      ease: "power2.out",
-      clearProps: "opacity,visibility",
-    }, reducedMotion ? 0 : 0.12);
     return () => timeline.kill();
   }, [loaderPhase]);
 
   useEffect(() => {
-    if (portfolioRevealing || loaderPhase === "done") return undefined;
+    if (loaderPhase === "done" && !portfolioRevealing) return undefined;
     document.documentElement.classList.add("portfolio-starting");
     return () => document.documentElement.classList.remove("portfolio-starting");
   }, [loaderPhase, portfolioRevealing]);
@@ -921,20 +1050,27 @@ export default function App() {
   }, [loading]);
 
   useEffect(() => {
-    if (!shellRef.current) return undefined;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
-
+    if (!shellRef.current || loaderPhase !== "done") return undefined;
     const root = shellRef.current;
-    const context = gsap.context(() => {
-      gsap.timeline({ defaults: { ease: "power3.out" } })
-        .fromTo(".hero-reveal", { autoAlpha: 0, y: 18 }, {
-          autoAlpha: 1,
-          y: 0,
-          duration: 0.7,
-          stagger: 0.12,
-          clearProps: "transform,opacity,visibility",
-        });
+    const revealTargets = Array.from(root.children).filter((child) => child !== loaderRef.current);
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reducedMotion) {
+      gsap.set(revealTargets, { autoAlpha: 1, clearProps: "opacity,visibility" });
+      setPortfolioRevealing(false);
+      return undefined;
+    }
 
+    const context = gsap.context(() => {
+      const startupReveal = gsap.timeline({
+        defaults: { ease: "power2.out" },
+        onComplete: () => setPortfolioRevealing(false),
+      });
+      startupReveal.to(revealTargets, {
+        autoAlpha: 1,
+        duration: 0.48,
+        stagger: 0.035,
+        clearProps: "opacity,visibility",
+      });
       const revealElements = gsap.utils.toArray(".reveal", root);
       gsap.set(revealElements, { autoAlpha: 0, y: 24 });
       ScrollTrigger.batch(revealElements, {
@@ -952,21 +1088,6 @@ export default function App() {
         }),
       });
 
-      const processTimeline = root.querySelector(".process-steps");
-      if (processTimeline) {
-        gsap.set(processTimeline, { "--timeline-progress": 0 });
-        gsap.to(processTimeline, {
-          "--timeline-progress": 1,
-          duration: 0.9,
-          ease: "power2.out",
-          scrollTrigger: {
-            trigger: processTimeline,
-            start: "top 78%",
-            once: true,
-          },
-        });
-      }
-
       ScrollTrigger.create({
         trigger: root,
         start: "top top",
@@ -974,11 +1095,6 @@ export default function App() {
         onUpdate: (trigger) => {
           root.style.setProperty("--page-progress", `${trigger.progress * 100}%`);
         },
-      });
-      gsap.to(".portfolio-hero-visual", {
-        yPercent: -7,
-        ease: "none",
-        scrollTrigger: { trigger: ".portfolio-hero", start: "top top", end: "bottom top", scrub: 0.6 },
       });
     }, root);
 
@@ -1013,12 +1129,149 @@ export default function App() {
         gsap.killTweensOf(element);
       });
     });
+    ScrollTrigger.refresh();
 
     return () => {
       magneticListeners.forEach((removeListener) => removeListener());
       context.revert();
     };
-  }, []);
+  }, [loaderPhase]);
+
+  useEffect(() => {
+    if (!shellRef.current || loaderPhase !== "done") return undefined;
+    const root = shellRef.current;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const knownElements = new Set(root.querySelectorAll(".reveal"));
+    const knownHeroes = new Set();
+    const knownProcessTimelines = new Set();
+    const dynamicTriggers = new Map();
+    const heroAnimations = new Map();
+    const processAnimations = new Map();
+    let refreshFrame = 0;
+
+    const setupHero = (hero) => {
+      const animation = {};
+      if (!reducedMotion) {
+        const visual = hero.querySelector(".portfolio-hero-visual");
+        if (visual) {
+          animation.parallax = gsap.to(visual, {
+            yPercent: -7,
+            ease: "none",
+            scrollTrigger: { trigger: hero, start: "top top", end: "bottom top", scrub: 0.6 },
+          });
+        }
+      }
+      heroAnimations.set(hero, animation);
+    };
+
+    root.querySelectorAll(".portfolio-hero").forEach((hero) => {
+      knownHeroes.add(hero);
+      setupHero(hero, false);
+    });
+
+    const syncDynamicSections = () => {
+      refreshFrame = 0;
+      let changed = false;
+      const currentElements = new Set(root.querySelectorAll(".reveal"));
+      const removedElements = [...knownElements].filter((element) => !currentElements.has(element));
+      if (removedElements.length) {
+        const staleTriggers = ScrollTrigger.getAll().filter((trigger) => removedElements.some((element) =>
+          trigger.trigger && (element === trigger.trigger || element.contains(trigger.trigger))));
+        staleTriggers.forEach((trigger) => {
+          trigger.kill();
+          dynamicTriggers.delete(trigger.trigger);
+        });
+        removedElements.forEach((element) => knownElements.delete(element));
+        changed = true;
+      }
+
+      const currentHeroes = new Set(root.querySelectorAll(".portfolio-hero"));
+      for (const [hero, animation] of heroAnimations) {
+        if (currentHeroes.has(hero)) continue;
+        animation.parallax?.scrollTrigger?.kill();
+        animation.parallax?.kill();
+        heroAnimations.delete(hero);
+        knownHeroes.delete(hero);
+        changed = true;
+      }
+      currentHeroes.forEach((hero) => {
+        if (knownHeroes.has(hero)) return;
+        knownHeroes.add(hero);
+        setupHero(hero);
+        changed = true;
+      });
+
+      const processTimeline = root.querySelector(".process-steps");
+      for (const [timeline, animation] of processAnimations) {
+        if (timeline.isConnected) continue;
+        animation.scrollTrigger?.kill();
+        animation.kill();
+        processAnimations.delete(timeline);
+        knownProcessTimelines.delete(timeline);
+        changed = true;
+      }
+      if (processTimeline && !knownProcessTimelines.has(processTimeline)) {
+        knownProcessTimelines.add(processTimeline);
+        if (!reducedMotion) {
+          gsap.set(processTimeline, { "--timeline-progress": 0 });
+          const animation = gsap.to(processTimeline, {
+            "--timeline-progress": 1,
+            duration: 0.9,
+            ease: "power2.out",
+            scrollTrigger: { trigger: processTimeline, start: "top 78%", once: true },
+          });
+          processAnimations.set(processTimeline, animation);
+        }
+        changed = true;
+      }
+
+      currentElements.forEach((element) => {
+        if (knownElements.has(element)) return;
+        knownElements.add(element);
+        changed = true;
+        if (reducedMotion || element.getBoundingClientRect().top < window.innerHeight * 0.88) return;
+        gsap.set(element, { autoAlpha: 0, y: 24 });
+        const trigger = ScrollTrigger.create({
+          trigger: element,
+          start: "top 88%",
+          once: true,
+          onEnter: () => gsap.to(element, {
+            autoAlpha: 1,
+            y: 0,
+            duration: 0.72,
+            ease: "power3.out",
+            clearProps: "transform,opacity,visibility",
+          }),
+        });
+        dynamicTriggers.set(element, trigger);
+      });
+
+      if (changed) ScrollTrigger.refresh();
+    };
+
+    const observer = new MutationObserver(() => {
+      if (refreshFrame) return;
+      refreshFrame = window.requestAnimationFrame(syncDynamicSections);
+    });
+    observer.observe(root, { childList: true, subtree: true });
+
+    return () => {
+      observer.disconnect();
+      window.cancelAnimationFrame(refreshFrame);
+      dynamicTriggers.forEach((trigger) => trigger.kill());
+      dynamicTriggers.clear();
+      heroAnimations.forEach(({ parallax }) => {
+        parallax?.scrollTrigger?.kill();
+        parallax?.kill();
+      });
+      heroAnimations.clear();
+      processAnimations.forEach((animation) => {
+        animation.scrollTrigger?.kill();
+        animation.kill();
+      });
+      processAnimations.clear();
+    };
+  }, [loaderPhase]);
 
   return (
     <div
@@ -1028,7 +1281,11 @@ export default function App() {
       <HeroSceneErrorBoundary onFailure={markCityFallback}>
         {cityRequested
           ? <Suspense fallback={<HeroSceneFallback />}>
-            <HeroScene onReady={markCityReady} onStageChange={markCityStages} />
+            <HeroScene
+              isActive={loaderPhase === "ready" || loaderPhase === "done"}
+              onReady={markCityReady}
+              onStageChange={markCityStages}
+            />
           </Suspense>
           : <HeroSceneFallback />}
       </HeroSceneErrorBoundary>
@@ -1042,7 +1299,7 @@ export default function App() {
           <i /><i /><i /><i /><i /><i /><i /><i />
         </div>
         <div className="portfolio-loader-content">
-          <strong className="portfolio-loader-brand">ROKITH <span>S.</span></strong>
+          <strong className="portfolio-loader-brand">{loaderBrandText}<span>.</span></strong>
           <p className="portfolio-loader-intro">INITIALIZING DIGITAL EXPERIENCE</p>
           <svg className="portfolio-loader-skyline" viewBox="0 0 420 150" aria-hidden="true">
             <defs>
@@ -1077,16 +1334,25 @@ export default function App() {
       {(loading || error) && <div className="portfolio-content-status" role="status">{loading ? "Updating portfolio details…" : error}</div>}
       <NavBar />
       <main>
-        <Hero onBackgroundReady={markBackgroundReady} />
-        <About />
-        <Work />
-        <DesignProcess />
-        <PhotographyGallery />
-        <Skills />
-        <Learning />
-        <Contact />
+        {isPortfolioSectionEnabled(settings, "home") && <Hero onBackgroundReady={markBackgroundReady} sectionCount={visibleSections.length} nextSection={nextAfterHome} />}
+        {isPortfolioSectionEnabled(settings, "about") && <About index={sectionNumber("about")} />}
+        {isPortfolioSectionEnabled(settings, "education") && <EducationSection index={sectionNumber("education")} />}
+        {isPortfolioSectionEnabled(settings, "technical_skills") && <Skills index={sectionNumber("technical_skills")} />}
+        {isPortfolioSectionEnabled(settings, "projects") && <>
+          <Work index={sectionNumber("projects")} />
+          <DesignProcess index={`${sectionNumber("projects")} / A`} />
+          <PhotographyGallery index={`${sectionNumber("projects")} / B`} />
+        </>}
+        {isPortfolioSectionEnabled(settings, "internships") && <InternshipsSection index={sectionNumber("internships")} />}
+        {isPortfolioSectionEnabled(settings, "certifications") && <CertificationsSection index={sectionNumber("certifications")} />}
+        {isPortfolioSectionEnabled(settings, "achievements") && <AchievementsSection index={sectionNumber("achievements")} />}
+        {isPortfolioSectionEnabled(settings, "workshops_events") && <WorkshopsSection index={sectionNumber("workshops_events")} />}
+        {isPortfolioSectionEnabled(settings, "coding_profiles") && <CodingProfilesSection index={sectionNumber("coding_profiles")} />}
+        {isPortfolioSectionEnabled(settings, "leadership_activities") && <LeadershipSection index={sectionNumber("leadership_activities")} />}
+        {isPortfolioSectionEnabled(settings, "resume") && <ResumeSection index={sectionNumber("resume")} />}
+        {isPortfolioSectionEnabled(settings, "contact") && <Contact index={sectionNumber("contact")} />}
       </main>
-      <Footer />
+      {visibleSections.length > 0 && <Footer />}
     </div>
   );
 }
